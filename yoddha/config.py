@@ -1,0 +1,75 @@
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+from yoddha.errors import PipelineError
+
+
+def _required(name: str, values: dict[str, str]) -> str:
+    value = values.get(name, "").strip()
+    if not value:
+        raise PipelineError(f"Required environment variable {name} is not set")
+    return value
+
+
+@dataclass(frozen=True)
+class Settings:
+    openai_base_url: str
+    openai_api_key: str
+    openai_model: str
+    pexels_api_key: str
+    elevenlabs_api_key: str
+    elevenlabs_voice_id: str
+    youtube_client_secrets: Path
+    youtube_token: Path
+    tiktok_access_token: str
+    tiktok_privacy_level: str
+    youtube_privacy_status: str
+    categories: tuple[str, ...]
+    output_directory: Path
+    state_directory: Path
+    ffmpeg: str
+    ffprobe: str
+    dry_run: bool
+
+    @classmethod
+    def from_env(cls, env: dict[str, str] | None = None, dry_run: bool = False) -> "Settings":
+        values = dict(os.environ if env is None else env)
+        categories = tuple(
+            item.strip()
+            for item in values.get(
+                "STORY_CATEGORIES",
+                "लोककथा,नैतिक कथा,ऐतिहासिक कथा,रहस्य कथा,प्रेरणादायी कथा",
+            ).split(",")
+            if item.strip()
+        )
+        return cls(
+            openai_base_url=(values.get("OPENAI_BASE_URL") or "https://api.openai.com/v1").rstrip("/"),
+            openai_api_key=values.get("OPENAI_API_KEY", ""),
+            openai_model=values.get("OPENAI_MODEL") or "gpt-4o-mini",
+            pexels_api_key=values.get("PEXELS_API_KEY", ""),
+            elevenlabs_api_key=values.get("ELEVENLABS_API_KEY", ""),
+            elevenlabs_voice_id=values.get("ELEVENLABS_VOICE_ID", ""),
+            youtube_client_secrets=Path(values.get("YOUTUBE_CLIENT_SECRETS", "client_secrets.json")),
+            youtube_token=Path(values.get("YOUTUBE_TOKEN", ".credentials/youtube-token.json")),
+            tiktok_access_token=values.get("TIKTOK_ACCESS_TOKEN", ""),
+            tiktok_privacy_level=values.get("TIKTOK_PRIVACY_LEVEL") or "SELF_ONLY",
+            youtube_privacy_status=values.get("YOUTUBE_PRIVACY_STATUS") or "public",
+            categories=categories,
+            output_directory=Path(values.get("OUTPUT_DIRECTORY", "artifacts")),
+            state_directory=Path(values.get("STATE_DIRECTORY", ".state")),
+            ffmpeg=values.get("FFMPEG", "ffmpeg"),
+            ffprobe=values.get("FFPROBE", "ffprobe"),
+            dry_run=dry_run,
+        )
+
+    def require_production_credentials(self) -> None:
+        if self.dry_run:
+            return
+        for name, value in (
+            ("OPENAI_API_KEY", self.openai_api_key),
+            ("PEXELS_API_KEY", self.pexels_api_key),
+            ("ELEVENLABS_API_KEY", self.elevenlabs_api_key),
+            ("ELEVENLABS_VOICE_ID", self.elevenlabs_voice_id),
+        ):
+            _required(name, {name: value})
