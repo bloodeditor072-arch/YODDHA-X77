@@ -20,7 +20,13 @@ YouTube and TikTok. Do not use either live mode for testing.
 ## GitHub Actions configuration
 
 After merging the workflow to the repository's default branch, add these
-repository secrets:
+repository secrets. The workflow token needs repository Contents: Read and
+write permission to push the operational `yoddha-state` branch; repository/org
+policy or branch protection must allow that write. The workflow writes only
+`history.json` and `uploads.json` to this dedicated branch, never to `main`.
+Protect `main` and the state branch against unintended changes or deletion.
+Provider secrets are injected only into the live-publishing step; the synthetic
+dry-run step receives no provider secrets.
 
 | Secret | Purpose |
 | --- | --- |
@@ -35,23 +41,28 @@ Optional repository variables:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
+| `ENABLE_REAL_PUBLISHING` | unset/false | Required safety gate for both scheduled and manually requested publishing |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible API base URL |
 | `OPENAI_MODEL` | `gpt-4o-mini` | Chat-completions model |
 | `ELEVENLABS_VOICE_ID` | empty | Voice ID to use with `eleven_multilingual_v2` |
 | `YOUTUBE_PRIVACY_STATUS` | `public` | `public`, `unlisted`, or `private` |
 | `TIKTOK_PRIVACY_LEVEL` | `SELF_ONLY` | Privacy level allowed for the authorized creator |
 
-The Actions workflow runs daily at 02:15 UTC (08:00 Nepal time). Scheduled runs
-publish; manual runs default to a synthetic dry run. Selecting `publish` for a
-manual run invokes real providers and publishing APIs and may incur paid usage.
-Do not enable that option until all credentials, account permissions, privacy
-settings, and quotas have been verified.
+The Actions workflow runs daily at 02:15 UTC (08:00 Nepal time). Until
+`ENABLE_REAL_PUBLISHING` is set to `true`, both scheduled runs and manual runs
+use a synthetic dry run. After credentials, permissions, privacy settings, and
+quotas have been verified and publishing is explicitly approved, set the
+variable to `true`; scheduled runs then publish, and a manual run publishes only
+when its `publish` input is selected. Publishing is additionally restricted to
+the default branch (`main`). Scheduled workflows run only when the workflow file
+exists on the repository's default branch. Real production calls may incur paid
+usage; do not enable the publishing gate for tests.
 
-`history.json` and `uploads.json` are stored in the GitHub Actions cache across
-runs. Workflow concurrency is serialized and each run saves its updated cache
-even after a failure. GitHub may evict caches, so this is not an archival
-guarantee; restore the state files from a retained workflow artifact/backup if
-long-term state retention is required.
+`history.json` and `uploads.json` are committed to the dedicated `yoddha-state`
+branch across runs. Runs are serialized, and the state commit runs even after a
+production failure, so category rotation and upload checkpoints do not depend
+on the evictable Actions cache. This branch is operational data, not a backup;
+protect it from manual deletion and retain normal repository backups.
 
 ## API and content notes
 
@@ -59,9 +70,19 @@ long-term state retention is required.
   video's privacy status is read back and checked before the run succeeds.
 - TikTok uploads use the Content Posting API file-upload/chunk protocol and
   poll the publish-status endpoint. The app and creator must be approved for
-  the required scopes and privacy level.
+  the required scopes and privacy level. Automatic access-token refresh and
+  rotation are not implemented; renew `TIKTOK_ACCESS_TOKEN` before expiry.
 - ElevenLabs calls `POST /v1/text-to-speech/{voice_id}` using
   `eleven_multilingual_v2` and `mp3_44100_128`.
-- Pexels supplies stock imagery. FFmpeg synthesizes a simple background tone
-  and transition sound effects locally; no licensed music is bundled.
+- Provider HTTP endpoints require HTTPS, except loopback URLs for local tests.
+  Pexels scene downloads are restricted to `images.pexels.com`.
+- OAuth credentials are written with owner-only permissions and removed after
+  the workflow job. Live provider APIs and account authorization have not been
+  exercised by the automated test suite.
+- Pexels supplies stock imagery. The renderer synthesizes a gentle harmonic
+  background score and transition chimes locally; no licensed music is bundled.
 - The final video and sidecar SRT are kept as workflow artifacts for 14 days.
+- Duplicate prevention compares normalized narration text, not semantic
+  similarity. If a cross-platform publish is incomplete or cannot be verified,
+  the workflow blocks new story generation to avoid accidental duplicates; an
+  operator must resolve that upload state.

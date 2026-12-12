@@ -29,6 +29,7 @@ def check_status(access_token: str, publish_id: str) -> dict[str, Any]:
         f"{API_ROOT}/post/publish/status/fetch/",
         headers={"Authorization": f"Bearer {access_token}"},
         body={"publish_id": publish_id},
+        retry_safe=True,
     )
     data = _check_api_error(response, "status check")
     status = data.get("status")

@@ -18,7 +18,7 @@ def fetch_scene_image(api_key: str, description: str, destination: Path) -> None
     url = source.get("portrait") or source.get("large") if isinstance(source, dict) else None
     if not isinstance(url, str):
         raise ProviderError("Pexels response is missing an image URL")
-    metadata = download_to_file(url, destination)
+    metadata = download_to_file(url, destination, allowed_hosts={"images.pexels.com"})
     if not metadata["content-type"].startswith("image/"):
         destination.unlink(missing_ok=True)
         raise ProviderError(f"Pexels returned non-image content: {metadata['content-type']}")

@@ -1,6 +1,7 @@
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from yoddha.errors import PipelineError
 
@@ -15,14 +16,14 @@ def _required(name: str, values: dict[str, str]) -> str:
 @dataclass(frozen=True)
 class Settings:
     openai_base_url: str
-    openai_api_key: str
+    openai_api_key: str = field(repr=False)
     openai_model: str
-    pexels_api_key: str
-    elevenlabs_api_key: str
+    pexels_api_key: str = field(repr=False)
+    elevenlabs_api_key: str = field(repr=False)
     elevenlabs_voice_id: str
     youtube_client_secrets: Path
     youtube_token: Path
-    tiktok_access_token: str
+    tiktok_access_token: str = field(repr=False)
     tiktok_privacy_level: str
     youtube_privacy_status: str
     categories: tuple[str, ...]
@@ -66,6 +67,24 @@ class Settings:
     def require_production_credentials(self) -> None:
         if self.dry_run:
             return
+        endpoint = urlsplit(self.openai_base_url)
+        local_http = endpoint.scheme == "http" and endpoint.hostname in {
+            "localhost",
+            "127.0.0.1",
+            "::1",
+        }
+        if (
+            (endpoint.scheme != "https" and not local_http)
+            or not endpoint.hostname
+            or endpoint.username
+            or endpoint.password
+            or endpoint.query
+            or endpoint.fragment
+        ):
+            raise PipelineError(
+                "OPENAI_BASE_URL must use HTTPS without embedded credentials "
+                "(HTTP is allowed only for loopback development endpoints)"
+            )
         for name, value in (
             ("OPENAI_API_KEY", self.openai_api_key),
             ("PEXELS_API_KEY", self.pexels_api_key),

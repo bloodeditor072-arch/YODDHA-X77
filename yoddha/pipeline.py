@@ -11,6 +11,7 @@ from yoddha.render import render_video, validate_video
 from yoddha.state import StateStore
 from yoddha.story import generate_story
 from yoddha.tiktok import upload_video as upload_tiktok
+from yoddha.text import story_fingerprint
 from yoddha.youtube import build_youtube_service, content_hash, upload_video as upload_youtube
 
 
@@ -117,6 +118,9 @@ def _upload_once(
     if existing is None:
         store.update_upload(digest, platform, {"status": "in_progress"})
         return upload(None)
+    if existing.get("status") == "queued":
+        store.update_upload(digest, platform, {"status": "in_progress"})
+        return upload(None)
     if existing.get("status") == "uploaded":
         return upload(existing)
     if existing.get("video_id") or existing.get("publish_id"):
@@ -125,6 +129,77 @@ def _upload_once(
         f"A previous {platform} upload attempt for this video has no verified remote ID. "
         "Check the account before clearing its upload state; retrying could duplicate a post."
     )
+
+
+def _resume_incomplete_uploads(settings: Settings, store: StateStore) -> list[str]:
+    recovered: list[str] = []
+    expected_platforms = {"youtube", "tiktok"}
+    for digest, platform_states in store.uploads().items():
+        if not isinstance(platform_states, dict):
+            raise PipelineError(f"Invalid upload state for content hash {digest}")
+        platforms = expected_platforms.intersection(platform_states)
+        if not platforms:
+            continue
+        for platform in platforms:
+            if not isinstance(platform_states[platform], dict):
+                raise PipelineError(f"Invalid {platform} upload state for {digest[:12]}")
+        if platforms == expected_platforms and all(
+            platform_states[platform].get("status") == "uploaded"
+            and platform_states[platform].get(
+                "video_id" if platform == "youtube" else "publish_id"
+            )
+            for platform in expected_platforms
+        ):
+            continue
+        if platforms == expected_platforms and all(
+            platform_states[platform].get("status") == "queued"
+            for platform in expected_platforms
+        ):
+            store.remove_upload(digest)
+            continue
+        if platforms != expected_platforms:
+            raise PipelineError(
+                f"Previous publication {digest[:12]} is incomplete. The rendered media is "
+                "not available for resuming the missing platform; inspect both accounts "
+                "before changing this state. No new video was generated."
+            )
+
+        for platform in sorted(expected_platforms):
+            entry = platform_states[platform]
+            if not isinstance(entry, dict):
+                raise PipelineError(f"Invalid {platform} upload state for {digest[:12]}")
+            remote_id = entry.get("video_id" if platform == "youtube" else "publish_id")
+            if entry.get("status") == "uploaded" and remote_id:
+                continue
+            if platform == "youtube" and entry.get("video_id"):
+                service = build_youtube_service(
+                    settings.youtube_client_secrets, settings.youtube_token
+                )
+                result = upload_youtube(
+                    service,
+                    Path("."),
+                    "",
+                    "",
+                    privacy_status=settings.youtube_privacy_status,
+                    existing_video_id=entry["video_id"],
+                )
+            elif platform == "tiktok" and entry.get("publish_id"):
+                result = upload_tiktok(
+                    settings.tiktok_access_token,
+                    Path("."),
+                    "",
+                    privacy_level=settings.tiktok_privacy_level,
+                    existing_publish_id=entry["publish_id"],
+                )
+            else:
+                raise PipelineError(
+                    f"Previous {platform} publication {digest[:12]} has no remote ID. "
+                    "Check the account and resolve this state before retrying; no new "
+                    "video was generated."
+                )
+            store.update_upload(digest, platform, {**result, "status": "uploaded"})
+        recovered.append(digest)
+    return recovered
 
 
 def _publish(
@@ -138,6 +213,9 @@ def _publish(
         raise PipelineError("YOUTUBE_PRIVACY_STATUS must be private, unlisted, or public")
     digest = content_hash(video_path)
     uploads: dict[str, Any] = {}
+    for platform in ("youtube", "tiktok"):
+        if platform not in store.uploads().get(digest, {}):
+            store.update_upload(digest, platform, {"status": "queued"})
     youtube_service = build_youtube_service(
         settings.youtube_client_secrets, settings.youtube_token
     )
@@ -206,7 +284,7 @@ def run_pipeline(settings: Settings, publish: bool = False) -> dict[str, Any]:
             settings.ffmpeg,
             settings.ffprobe,
         )
-        validation = validate_video(video_path, settings.ffprobe)
+        validation = validate_video(video_path, settings.ffprobe, ffmpeg=settings.ffmpeg)
         return {
             "status": "dry_run_validated",
             "video": str(video_path),
@@ -220,6 +298,14 @@ def run_pipeline(settings: Settings, publish: bool = False) -> dict[str, Any]:
     if not settings.categories:
         raise PipelineError("STORY_CATEGORIES must contain at least one category")
     store = StateStore(settings.state_directory)
+    if publish:
+        resumed = _resume_incomplete_uploads(settings, store)
+        if resumed:
+            return {
+                "status": "recovered_uploads",
+                "recovered_hashes": resumed,
+                "published": False,
+            }
     category = store.next_category(list(settings.categories))
     story = generate_story(
         settings.openai_base_url,
@@ -227,8 +313,20 @@ def run_pipeline(settings: Settings, publish: bool = False) -> dict[str, Any]:
         settings.openai_model,
         category,
     )
+    fingerprint = story_fingerprint(story["narration"])
+    if store.has_story_fingerprint(fingerprint):
+        raise PipelineError(
+            f"Generated story duplicates previously recorded narration "
+            f"(fingerprint {fingerprint[:12]}); it was not rendered or published."
+        )
     store.record_story(
-        {"id": story["id"], "created_at": story["created_at"], "category": story["category"]}
+        {
+            "id": story["id"],
+            "created_at": story["created_at"],
+            "category": story["category"],
+            "title": story["title"],
+            "fingerprint": fingerprint,
+        }
     )
     story_directory = settings.output_directory / story["id"]
     story_directory.mkdir(parents=True, exist_ok=True)
@@ -255,7 +353,7 @@ def run_pipeline(settings: Settings, publish: bool = False) -> dict[str, Any]:
         settings.ffmpeg,
         settings.ffprobe,
     )
-    validation = validate_video(video_path, settings.ffprobe)
+    validation = validate_video(video_path, settings.ffprobe, ffmpeg=settings.ffmpeg)
     result: dict[str, Any] = {
         "status": "validated",
         "story_id": story["id"],

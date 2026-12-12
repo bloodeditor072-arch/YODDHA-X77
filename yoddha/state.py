@@ -65,8 +65,21 @@ class StateStore:
         history.append(story)
         self._write(self.history_path, history)
 
+    def has_story_fingerprint(self, fingerprint: str) -> bool:
+        return any(
+            story.get("fingerprint") == fingerprint
+            for story in self.history()
+            if isinstance(story, dict)
+        )
+
     def update_upload(self, content_hash: str, platform: str, status: dict[str, Any]) -> None:
         uploads = self.uploads()
         entry = uploads.setdefault(content_hash, {})
         entry[platform] = status
         self._write(self.uploads_path, uploads)
+
+    def remove_upload(self, content_hash: str) -> None:
+        uploads = self.uploads()
+        if content_hash in uploads:
+            del uploads[content_hash]
+            self._write(self.uploads_path, uploads)

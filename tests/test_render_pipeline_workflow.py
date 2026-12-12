@@ -1,5 +1,7 @@
 import json
+import array
 import subprocess
+import wave
 from pathlib import Path
 
 import pytest
@@ -7,6 +9,27 @@ import pytest
 from yoddha.config import Settings
 from yoddha.errors import PipelineError
 from yoddha import cli, pipeline, render
+from yoddha.text import subtitle_lines
+
+
+def test_generated_music_and_transition_effects_are_valid_audio(tmp_path):
+    duration = 3
+    music = tmp_path / "music.wav"
+    effects = tmp_path / "effects.wav"
+    render._write_background_music(music, duration)
+    render._write_sound_effects(effects, duration, [1.0])
+
+    with wave.open(str(music), "rb") as audio:
+        assert audio.getframerate() == 22050
+        assert audio.getnframes() == 22050 * duration
+        music_samples = array.array("h", audio.readframes(audio.getnframes()))
+    assert max(map(abs, music_samples[2205:])) > 100
+
+    with wave.open(str(effects), "rb") as audio:
+        assert audio.getnframes() == 22050 * duration
+        effect_samples = array.array("h", audio.readframes(audio.getnframes()))
+    assert not any(effect_samples[: int(0.9 * 22050)])
+    assert max(map(abs, effect_samples[int(1.05 * 22050) : int(1.2 * 22050)])) > 100
 
 
 def test_srt_uses_utf8_and_timed_cues(tmp_path):
@@ -15,6 +38,25 @@ def test_srt_uses_utf8_and_timed_cues(tmp_path):
     content = srt.read_text(encoding="utf-8")
     assert "नेपालमा कथा।" in content
     assert "00:00:00,000 --> 00:00:03,000" in content
+
+
+def test_srt_keeps_nepali_words_intact_and_ends_at_audio_duration(tmp_path):
+    narration = "नेपालमा राम्रो कथा। " * 8
+    expected_lines = subtitle_lines(narration)
+    subtitle_file = tmp_path / "long-story.srt"
+    render.write_srt(narration, 12, subtitle_file)
+    cues = subtitle_file.read_text(encoding="utf-8").strip().split("\n\n")
+    cue_lines = [cue.splitlines()[2] for cue in cues]
+    assert cue_lines == expected_lines
+    assert " ".join(cue_lines) == narration.strip()
+    assert cues[-1].splitlines()[1].endswith("00:00:12,000")
+
+
+def test_srt_rejects_empty_text_and_nonpositive_duration(tmp_path):
+    with pytest.raises(ValueError, match="text and a positive duration"):
+        render.write_srt("", 1, tmp_path / "empty.srt")
+    with pytest.raises(ValueError, match="text and a positive duration"):
+        render.write_srt("नेपाली कथा", 0, tmp_path / "zero.srt")
 
 
 def test_render_creates_portrait_video_and_subtitles_with_ffmpeg(tmp_path):
@@ -47,6 +89,7 @@ def test_render_creates_portrait_video_and_subtitles_with_ffmpeg(tmp_path):
     final_command = commands[-1]
     assert "subtitles=" in final_command[final_command.index("-vf") + 1]
     assert "amix=inputs=3" in final_command[final_command.index("-filter_complex") + 1]
+    assert "loudnorm=I=-16" in final_command[final_command.index("-filter_complex") + 1]
 
 
 def test_video_validation_requires_portrait_video_and_audio(tmp_path):
@@ -54,13 +97,35 @@ def test_video_validation_requires_portrait_video_and_audio(tmp_path):
     video.write_bytes(b"x" * 2048)
     metadata = {
         "streams": [
-            {"codec_type": "video", "width": 1080, "height": 1920},
-            {"codec_type": "audio"},
+            {
+                "codec_type": "video",
+                "codec_name": "h264",
+                "width": 1080,
+                "height": 1920,
+                "avg_frame_rate": "30/1",
+                "duration": "30.0",
+            },
+            {
+                "codec_type": "audio",
+                "codec_name": "aac",
+                "sample_rate": "44100",
+                "channels": 1,
+                "duration": "30.0",
+            },
         ],
         "format": {"duration": "30.0", "size": str(video.stat().st_size)},
     }
 
     def fake_runner(command, **kwargs):
+        if command[0] == "ffmpeg" and "volumedetect" in command:
+            return subprocess.CompletedProcess(
+                command,
+                0,
+                stdout="",
+                stderr="mean_volume: -20.0 dB\nmax_volume: -3.0 dB\n",
+            )
+        if command[0] == "ffmpeg":
+            return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
         return subprocess.CompletedProcess(command, 0, stdout=json.dumps(metadata), stderr="")
 
     assert render.validate_video(video, runner=fake_runner)["duration"] == 30
@@ -74,15 +139,104 @@ def test_video_validation_rejects_wrong_dimensions(tmp_path):
     video.write_bytes(b"x" * 2048)
     metadata = {
         "streams": [
-            {"codec_type": "video", "width": 1920, "height": 1080},
-            {"codec_type": "audio"},
+            {
+                "codec_type": "video",
+                "codec_name": "h264",
+                "width": 1920,
+                "height": 1080,
+                "avg_frame_rate": "30/1",
+                "duration": "30.0",
+            },
+            {
+                "codec_type": "audio",
+                "codec_name": "aac",
+                "sample_rate": "44100",
+                "channels": 1,
+                "duration": "30.0",
+            },
         ],
         "format": {"duration": "30.0", "size": str(video.stat().st_size)},
     }
-    runner = lambda command, **kwargs: subprocess.CompletedProcess(
-        command, 0, stdout=json.dumps(metadata), stderr=""
-    )
+    def runner(command, **kwargs):
+        if command[0] == "ffmpeg" and "volumedetect" in command:
+            return subprocess.CompletedProcess(command, 0, stdout="", stderr="mean_volume: -20 dB\nmax_volume: -2 dB")
+        if command[0] == "ffmpeg":
+            return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+        return subprocess.CompletedProcess(command, 0, stdout=json.dumps(metadata), stderr="")
     with pytest.raises(PipelineError, match="portrait 1080x1920"):
+        render.validate_video(video, runner=runner)
+
+
+def test_video_validation_rejects_silent_audio(tmp_path):
+    video = tmp_path / "video.mp4"
+    video.write_bytes(b"x" * 2048)
+    metadata = {
+        "streams": [
+            {
+                "codec_type": "video",
+                "codec_name": "h264",
+                "width": 1080,
+                "height": 1920,
+                "avg_frame_rate": "30/1",
+                "duration": "30.0",
+            },
+            {
+                "codec_type": "audio",
+                "codec_name": "aac",
+                "sample_rate": "44100",
+                "channels": 1,
+                "duration": "30.0",
+            },
+        ],
+        "format": {"duration": "30.0", "size": str(video.stat().st_size)},
+    }
+
+    def runner(command, **kwargs):
+        if command[0] == "ffmpeg" and "volumedetect" in command:
+            return subprocess.CompletedProcess(
+                command,
+                0,
+                stdout="",
+                stderr="mean_volume: -inf dB\nmax_volume: -inf dB\n",
+            )
+        if command[0] == "ffmpeg":
+            return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+        return subprocess.CompletedProcess(command, 0, stdout=json.dumps(metadata), stderr="")
+
+    with pytest.raises(PipelineError, match="silent or too quiet"):
+        render.validate_video(video, runner=runner)
+
+
+def test_video_validation_fails_on_decode_error(tmp_path):
+    video = tmp_path / "video.mp4"
+    video.write_bytes(b"x" * 2048)
+    metadata = {
+        "streams": [
+            {
+                "codec_type": "video",
+                "codec_name": "h264",
+                "width": 1080,
+                "height": 1920,
+                "avg_frame_rate": "30/1",
+                "duration": "30.0",
+            },
+            {
+                "codec_type": "audio",
+                "codec_name": "aac",
+                "sample_rate": "44100",
+                "channels": 1,
+                "duration": "30.0",
+            },
+        ],
+        "format": {"duration": "30.0", "size": str(video.stat().st_size)},
+    }
+
+    def runner(command, **kwargs):
+        if command[0] == "ffmpeg":
+            raise subprocess.CalledProcessError(1, command, stderr="corrupt frame")
+        return subprocess.CompletedProcess(command, 0, stdout=json.dumps(metadata), stderr="")
+
+    with pytest.raises(PipelineError, match="Media command failed"):
         render.validate_video(video, runner=runner)
 
 
@@ -122,6 +276,100 @@ def test_upload_retry_without_remote_id_is_blocked(tmp_path):
         pipeline._upload_once(store, "digest", "youtube", lambda existing: pytest.fail("retry"))
 
 
+def _publishing_settings(tmp_path):
+    client_secrets = tmp_path / "youtube-client.json"
+    client_secrets.write_text(
+        json.dumps({"installed": {"client_id": "client", "client_secret": "secret"}}),
+        encoding="utf-8",
+    )
+    token_file = tmp_path / "youtube-token.json"
+    token_file.write_text(json.dumps({"refresh_token": "refresh"}), encoding="utf-8")
+    return Settings.from_env(
+        {
+            "OPENAI_API_KEY": "test-key",
+            "PEXELS_API_KEY": "test-key",
+            "ELEVENLABS_API_KEY": "test-key",
+            "ELEVENLABS_VOICE_ID": "test-voice",
+            "TIKTOK_ACCESS_TOKEN": "test-token",
+            "YOUTUBE_CLIENT_SECRETS": str(client_secrets),
+            "YOUTUBE_TOKEN": str(token_file),
+            "OUTPUT_DIRECTORY": str(tmp_path / "output"),
+            "STATE_DIRECTORY": str(tmp_path / "state"),
+        }
+    )
+
+
+def test_partial_publish_retry_checks_existing_remote_status_before_new_story(monkeypatch, tmp_path):
+    settings = _publishing_settings(tmp_path)
+    store = pipeline.StateStore(settings.state_directory)
+    store.update_upload(
+        "content-hash",
+        "youtube",
+        {"status": "uploaded_unverified", "video_id": "youtube-id"},
+    )
+    store.update_upload(
+        "content-hash",
+        "tiktok",
+        {"status": "uploading", "publish_id": "tiktok-id"},
+    )
+    monkeypatch.setattr(pipeline, "build_youtube_service", lambda *args: object())
+    monkeypatch.setattr(
+        pipeline,
+        "upload_youtube",
+        lambda service, path, title, description, **kwargs: {
+            "video_id": kwargs["existing_video_id"],
+            "status": "uploaded",
+            "privacy_status": "public",
+        },
+    )
+    monkeypatch.setattr(
+        pipeline,
+        "upload_tiktok",
+        lambda token, path, title, **kwargs: {
+            "publish_id": kwargs["existing_publish_id"],
+            "status": "PUBLISH_COMPLETE",
+        },
+    )
+    monkeypatch.setattr(
+        pipeline,
+        "generate_story",
+        lambda *args: pytest.fail("must recover prior uploads before generating a new story"),
+    )
+    result = pipeline.run_pipeline(settings, publish=True)
+    assert result["status"] == "recovered_uploads"
+    assert result["published"] is False
+    states = store.uploads()["content-hash"]
+    assert states["youtube"]["status"] == "uploaded"
+    assert states["tiktok"]["status"] == "uploaded"
+
+
+def test_partial_publish_without_all_platform_ids_blocks_new_story(monkeypatch, tmp_path):
+    settings = _publishing_settings(tmp_path)
+    store = pipeline.StateStore(settings.state_directory)
+    store.update_upload("content-hash", "youtube", {"status": "uploaded", "video_id": "youtube-id"})
+    monkeypatch.setattr(
+        pipeline,
+        "generate_story",
+        lambda *args: pytest.fail("must block rather than publish a duplicate story"),
+    )
+    with pytest.raises(PipelineError, match="publication .* is incomplete"):
+        pipeline.run_pipeline(settings, publish=True)
+
+
+def test_uploaded_state_without_remote_ids_is_not_treated_as_complete(monkeypatch, tmp_path):
+    settings = _publishing_settings(tmp_path)
+    store = pipeline.StateStore(settings.state_directory)
+    store.update_upload("content-hash", "youtube", {"status": "uploaded"})
+    store.update_upload("content-hash", "tiktok", {"status": "uploaded"})
+    monkeypatch.setattr(
+        pipeline,
+        "generate_story",
+        lambda *args: pytest.fail("invalid upload state must block new publishing"),
+    )
+    with pytest.raises(PipelineError, match="no remote ID"):
+        pipeline.run_pipeline(settings, publish=True)
+
+
 def test_production_pipeline_builds_story_and_persists_history(monkeypatch, tmp_path):
     settings = Settings.from_env(
         {
@@ -158,13 +406,15 @@ def test_production_pipeline_builds_story_and_persists_history(monkeypatch, tmp_
         return output
 
     monkeypatch.setattr(pipeline, "render_video", render)
-    monkeypatch.setattr(pipeline, "validate_video", lambda *args: {"duration": 30})
+    monkeypatch.setattr(pipeline, "validate_video", lambda *args, **kwargs: {"duration": 30})
     result = pipeline.run_pipeline(settings)
     assert result["status"] == "validated"
     assert result["published"] is False
     assert (tmp_path / "state/history.json").is_file()
     assert (tmp_path / "output/story-one/story.json").is_file()
     assert (tmp_path / "output/story-one/scene-001.jpg").read_bytes() == b"image"
+    history = pipeline.StateStore(tmp_path / "state").history()
+    assert history[0]["fingerprint"]
 
 
 def test_publish_credentials_are_checked_before_paid_generation(monkeypatch, tmp_path):
@@ -187,11 +437,66 @@ def test_publish_credentials_are_checked_before_paid_generation(monkeypatch, tmp
         pipeline.run_pipeline(settings, publish=True)
 
 
+def test_duplicate_story_is_rejected_before_voice_images_or_render(monkeypatch, tmp_path):
+    settings = Settings.from_env(
+        {
+            "OPENAI_API_KEY": "test-key",
+            "PEXELS_API_KEY": "test-key",
+            "ELEVENLABS_API_KEY": "test-key",
+            "ELEVENLABS_VOICE_ID": "test-voice",
+            "OUTPUT_DIRECTORY": str(tmp_path / "output"),
+            "STATE_DIRECTORY": str(tmp_path / "state"),
+        }
+    )
+    store = pipeline.StateStore(settings.state_directory)
+    narration = "गाउँमा, राम्रो कथा।"
+    store.record_story(
+        {"id": "previous", "category": "लोककथा", "fingerprint": pipeline.story_fingerprint(narration)}
+    )
+    story = {
+        "id": "duplicate",
+        "created_at": "now",
+        "category": "नैतिक कथा",
+        "title": "फरक शीर्षक",
+        "narration": "गाउँमा राम्रो कथा!",
+        "scenes": [{"description": "sunrise over hills"}],
+    }
+    monkeypatch.setattr(pipeline, "generate_story", lambda *args: story)
+    monkeypatch.setattr(
+        pipeline,
+        "synthesize_voice",
+        lambda *args: pytest.fail("duplicate story must not reach voice generation"),
+    )
+    with pytest.raises(PipelineError, match="duplicates previously recorded"):
+        pipeline.run_pipeline(settings)
+    assert len(store.history()) == 1
+
+
 def test_workflow_schedule_publishes_and_manual_default_is_safe():
     workflow = Path(".github/workflows/production.yml").read_text(encoding="utf-8")
     assert 'cron: "15 2 * * *"' in workflow
+    assert "vars.ENABLE_REAL_PUBLISHING == 'true'" in workflow
     assert "github.event_name == 'schedule' || inputs.publish" in workflow
     assert "default: false" in workflow
     assert "python -m yoddha --dry-run" in workflow
-    assert "actions/cache/save@v4" in workflow
-    assert "if: always()" in workflow
+    assert "if: env.PUBLISH == 'true'" in workflow
+    assert "if: env.PUBLISH != 'true'" in workflow
+    assert "run: python -m yoddha --publish" in workflow
+    publish_step = workflow.split("- name: Produce and publish", 1)[1].split(
+        "- name: Synthetic dry run", 1
+    )[0]
+    dry_run_step = workflow.split("- name: Synthetic dry run", 1)[1].split(
+        "- name: Save workflow state", 1
+    )[0]
+    assert "OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}" in publish_step
+    assert "secrets." not in dry_run_step
+    assert "contents: write" in workflow
+    assert "bash scripts/state_branch.sh load" in workflow
+    assert "bash scripts/state_branch.sh save" in workflow
+    assert (
+        "if: always() && github.ref == 'refs/heads/main' && "
+        "steps.state.outcome == 'success'"
+    ) in workflow
+    assert "persist-credentials: false" in workflow
+    assert "github.ref == 'refs/heads/main'" in workflow
+    assert "actions: write" not in workflow

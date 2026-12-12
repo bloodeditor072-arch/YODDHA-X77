@@ -1,3 +1,4 @@
+import hashlib
 import unicodedata
 
 
@@ -15,6 +16,14 @@ def tokenize_nepali(text: str) -> list[str]:
     if current:
         words.append("".join(current))
     return words
+
+
+def story_fingerprint(narration: str) -> str:
+    normalized = unicodedata.normalize("NFC", narration).casefold()
+    compact = "".join(tokenize_nepali(normalized))
+    if not compact:
+        raise ValueError("Story narration must contain at least one word")
+    return hashlib.sha256(compact.encode("utf-8")).hexdigest()
 
 
 def subtitle_lines(text: str, max_characters: int = 42) -> list[str]:

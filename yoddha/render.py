@@ -1,7 +1,9 @@
 import json
 import math
+import re
 import subprocess
 import wave
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, Callable
 
@@ -62,6 +64,38 @@ def _write_sound_effects(destination: Path, duration: float, cue_points: list[fl
                 envelope = (1 - local / 0.35) * min(local / 0.035, 1)
                 sample += math.sin(2 * math.pi * (620 - 360 * local) * local) * envelope * 0.14
         data.extend(int(max(-1, min(1, sample)) * 32767).to_bytes(2, "little", signed=True))
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(destination), "wb") as audio:
+        audio.setnchannels(1)
+        audio.setsampwidth(2)
+        audio.setframerate(sample_rate)
+        audio.writeframes(data)
+
+
+def _write_background_music(destination: Path, duration: float) -> None:
+    sample_rate = 22050
+    samples = int(duration * sample_rate)
+    progression = [
+        (130.81, 164.81, 196.00),
+        (110.00, 130.81, 164.81),
+        (87.31, 110.00, 130.81),
+        (98.00, 123.47, 146.83),
+    ]
+    data = bytearray()
+    for index in range(samples):
+        time_seconds = index / sample_rate
+        chord = progression[int(time_seconds // 4) % len(progression)]
+        beat = int(time_seconds) % 4
+        local_beat = time_seconds % 1
+        note = chord[(0, 1, 2, 1)[beat]]
+        pluck = min(local_beat / 0.04, 1) * math.exp(-local_beat * 1.7)
+        fade = min(1, time_seconds / 1.5, max(duration - time_seconds, 0) / 1.5)
+        tone = (
+            0.055 * math.sin(2 * math.pi * note * time_seconds) * pluck
+            + 0.018 * math.sin(2 * math.pi * chord[0] * time_seconds)
+        )
+        sample = max(-1, min(1, tone * max(0, fade)))
+        data.extend(int(sample * 32767).to_bytes(2, "little", signed=True))
     destination.parent.mkdir(parents=True, exist_ok=True)
     with wave.open(str(destination), "wb") as audio:
         audio.setnchannels(1)
@@ -152,25 +186,7 @@ def render_video(
     )
 
     music = work_directory / "music.wav"
-    _run(
-        [
-            ffmpeg,
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-y",
-            "-f",
-            "lavfi",
-            "-i",
-            f"sine=frequency=196:duration={duration:.3f}",
-            "-af",
-            f"volume=0.035,afade=t=in:st=0:d=1.5,afade=t=out:st={max(duration - 1.5, 0):.3f}:d=1.5",
-            "-c:a",
-            "pcm_s16le",
-            str(music),
-        ],
-        runner,
-    )
+    _write_background_music(music, duration)
     effects = work_directory / "effects.wav"
     _write_sound_effects(effects, duration, [scene_duration * index for index in range(1, len(image_paths))])
     subtitles = output_path.with_suffix(".srt")
@@ -183,7 +199,8 @@ def render_video(
     )
     audio_filter = (
         "[1:a]volume=1[voice];[2:a]volume=0.8[music];[3:a]volume=0.7[effects];"
-        "[voice][music][effects]amix=inputs=3:duration=first:dropout_transition=2[a]"
+        "[voice][music][effects]amix=inputs=3:duration=first:dropout_transition=2,"
+        "loudnorm=I=-16:LRA=11:TP=-1.5[a]"
     )
     _run(
         [
@@ -235,6 +252,7 @@ def validate_video(
     ffprobe: str = "ffprobe",
     runner: Runner = subprocess.run,
     max_duration: float = 600,
+    ffmpeg: str = "ffmpeg",
 ) -> dict[str, Any]:
     if not video_path.is_file() or video_path.stat().st_size == 0:
         raise PipelineError(f"Rendered video is missing or empty: {video_path}")
@@ -244,7 +262,7 @@ def validate_video(
             "-v",
             "error",
             "-show_entries",
-            "stream=codec_type,width,height",
+            "stream=codec_type,codec_name,width,height,duration,avg_frame_rate,sample_rate,channels",
             "-show_entries",
             "format=duration,size",
             "-of",
@@ -264,10 +282,65 @@ def validate_video(
     audio_streams = [stream for stream in streams if stream.get("codec_type") == "audio"]
     if not video_streams or not audio_streams:
         raise PipelineError("Rendered video must contain both video and audio streams")
-    if (video_streams[0].get("width"), video_streams[0].get("height")) != (1080, 1920):
+    video_stream = video_streams[0]
+    audio_stream = audio_streams[0]
+    if video_stream.get("codec_name") != "h264" or audio_stream.get("codec_name") != "aac":
+        raise PipelineError("Rendered video must use H.264 video and AAC audio")
+    if (video_stream.get("width"), video_stream.get("height")) != (1080, 1920):
         raise PipelineError("Rendered video must be portrait 1080x1920")
     if not 0 < duration <= max_duration:
         raise PipelineError(f"Rendered duration {duration:.2f}s is outside the allowed range")
+    try:
+        frame_rate = float(Fraction(video_stream["avg_frame_rate"]))
+        audio_duration = float(audio_stream["duration"])
+        sample_rate = int(audio_stream["sample_rate"])
+        channels = int(audio_stream["channels"])
+    except (KeyError, TypeError, ValueError, ZeroDivisionError) as error:
+        raise PipelineError("Rendered video is missing valid frame-rate or audio metadata") from error
+    if frame_rate < 24:
+        raise PipelineError(f"Rendered frame rate {frame_rate:g} fps is below 24 fps")
+    if abs(audio_duration - duration) > 1:
+        raise PipelineError("Rendered audio and video durations differ by more than one second")
+    if sample_rate < 22050 or channels < 1:
+        raise PipelineError("Rendered audio has an unsupported sample rate or channel count")
     if video_path.stat().st_size < 1024:
         raise PipelineError("Rendered video is unexpectedly small")
-    return {"duration": duration, "size": video_path.stat().st_size, "streams": len(streams)}
+    _run(
+        [ffmpeg, "-hide_banner", "-v", "error", "-xerror", "-i", str(video_path), "-f", "null", "-"],
+        runner,
+    )
+    volume_result = _run(
+        [
+            ffmpeg,
+            "-hide_banner",
+            "-nostats",
+            "-i",
+            str(video_path),
+            "-map",
+            "0:a:0",
+            "-af",
+            "volumedetect",
+            "-f",
+            "null",
+            "-",
+        ],
+        runner,
+    )
+    mean_match = re.search(r"mean_volume:\s*(-inf|-?\d+(?:\.\d+)?)\s*dB", volume_result.stderr)
+    peak_match = re.search(r"max_volume:\s*(-inf|-?\d+(?:\.\d+)?)\s*dB", volume_result.stderr)
+    if not mean_match or not peak_match:
+        raise PipelineError("Could not measure the rendered audio level")
+    mean_volume = float("-inf") if mean_match.group(1) == "-inf" else float(mean_match.group(1))
+    peak_volume = float("-inf") if peak_match.group(1) == "-inf" else float(peak_match.group(1))
+    if mean_volume < -50:
+        raise PipelineError(f"Rendered audio is silent or too quiet (mean {mean_volume:g} dB)")
+    if peak_volume > 0.5:
+        raise PipelineError(f"Rendered audio is clipping (peak {peak_volume:g} dB)")
+    return {
+        "duration": duration,
+        "size": video_path.stat().st_size,
+        "streams": len(streams),
+        "frame_rate": frame_rate,
+        "audio_mean_db": mean_volume,
+        "audio_peak_db": peak_volume,
+    }

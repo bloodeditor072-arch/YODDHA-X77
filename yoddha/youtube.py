@@ -1,4 +1,6 @@
 import hashlib
+import os
+import tempfile
 import time
 from pathlib import Path
 from typing import Any, Callable
@@ -7,6 +9,27 @@ from yoddha.errors import PipelineError
 
 
 YOUTUBE_SCOPE = ["https://www.googleapis.com/auth/youtube.upload"]
+
+
+def _write_private_token(token_path: Path, token_json: str) -> None:
+    token_path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+    temporary_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=token_path.parent, delete=False
+        ) as file:
+            temporary_path = Path(file.name)
+            os.fchmod(file.fileno(), 0o600)
+            file.write(token_json)
+            file.write("\n")
+            file.flush()
+            os.fsync(file.fileno())
+        temporary_path.replace(token_path)
+        os.chmod(token_path, 0o600)
+    except OSError as error:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+        raise PipelineError(f"Unable to securely persist YouTube OAuth token: {error}") from error
 
 
 def build_youtube_service(client_secrets: Path, token_path: Path):
@@ -31,8 +54,7 @@ def build_youtube_service(client_secrets: Path, token_path: Path):
             )
         flow = InstalledAppFlow.from_client_secrets_file(str(client_secrets), YOUTUBE_SCOPE)
         credentials = flow.run_local_server(port=0)
-    token_path.parent.mkdir(parents=True, exist_ok=True)
-    token_path.write_text(credentials.to_json(), encoding="utf-8")
+    _write_private_token(token_path, credentials.to_json())
     return build("youtube", "v3", credentials=credentials, cache_discovery=False)
 
 
@@ -64,6 +86,8 @@ def upload_video(
     privacy_status: str = "private",
     existing_video_id: str | None = None,
     on_uploaded: Callable[[str], None] | None = None,
+    status_timeout: int = 300,
+    poll_interval: int = 5,
 ) -> dict[str, Any]:
     if privacy_status not in {"private", "unlisted", "public"}:
         raise ValueError(f"Unsupported YouTube privacy status: {privacy_status}")
@@ -115,19 +139,51 @@ def upload_video(
         if on_uploaded is not None:
             on_uploaded(video_id)
 
-    verification = _request_with_retries(
-        service.videos().list(part="status", id=video_id)
-    )
-    items = verification.get("items", [])
-    if not items:
-        raise PipelineError(f"YouTube could not verify uploaded video {video_id}")
-    actual_privacy = items[0].get("status", {}).get("privacyStatus")
-    if actual_privacy != privacy_status:
-        raise PipelineError(
-            f"YouTube privacy verification failed for {video_id}: "
-            f"expected {privacy_status}, got {actual_privacy}"
+    deadline = time.monotonic() + status_timeout
+    while True:
+        verification = _request_with_retries(
+            service.videos().list(part="status,processingDetails", id=video_id)
         )
-    return {"video_id": video_id, "status": "uploaded", "privacy_status": actual_privacy}
+        items = verification.get("items", [])
+        if not items:
+            raise PipelineError(f"YouTube could not verify uploaded video {video_id}")
+        item = items[0]
+        status = item.get("status", {})
+        actual_privacy = status.get("privacyStatus")
+        if actual_privacy != privacy_status:
+            raise PipelineError(
+                f"YouTube privacy verification failed for {video_id}: "
+                f"expected {privacy_status}, got {actual_privacy}"
+            )
+        upload_status = status.get("uploadStatus")
+        processing_status = item.get("processingDetails", {}).get("processingStatus")
+        if upload_status in {"failed", "rejected", "deleted"}:
+            raise PipelineError(f"YouTube upload {video_id} ended with status {upload_status}")
+        if processing_status in {"failed", "terminated"}:
+            raise PipelineError(
+                f"YouTube processing failed for {video_id}: {processing_status}"
+            )
+        if processing_status == "succeeded" or (
+            upload_status == "processed" and processing_status is None
+        ):
+            return {
+                "video_id": video_id,
+                "status": "uploaded",
+                "privacy_status": actual_privacy,
+                "upload_status": upload_status,
+                "processing_status": processing_status,
+            }
+        if upload_status not in {"uploaded", "processed"} or processing_status not in {
+            None,
+            "processing",
+        }:
+            raise PipelineError(
+                f"YouTube returned an unexpected upload status for {video_id}: "
+                f"{upload_status}/{processing_status}"
+            )
+        if time.monotonic() >= deadline:
+            raise PipelineError(f"Timed out checking YouTube processing status for {video_id}")
+        time.sleep(poll_interval)
 
 
 def content_hash(path: Path) -> str:
