@@ -28,7 +28,7 @@ jobs:
     env:
       # Real publishing requires main branch, publishing enabled,
       # and either the daily schedule or explicit manual approve,
-      PUBLISH: PUBLISH: ${{ github.ref == 'refs/heads/main' && vars.ENABLE_REAL_PUBLISHING == 'true' && (github.event_name == 'schedule' || inputs.publish) }}
+      PUBLISH: ${{ github.ref == 'refs/heads/main' && vars.ENABLE_REAL_PUBLISHING == 'true' && (github.event_name == 'schedule' || inputs.publish) }}
 
     steps:
       - name: Checkout repository
