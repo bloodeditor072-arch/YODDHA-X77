@@ -26,7 +26,9 @@ jobs:
     timeout-minutes: 90
 
     env:
-      PUBLISH: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish == true && vars.ENABLE_REAL_PUBLISHING == 'true' }}
+      # Real publishing requires main branch, publishing enabled,
+      # and either the daily schedule or explicit manual approval.
+      PUBLISH: ${{ github.ref == 'refs/heads/main' && vars.ENABLE_REAL_PUBLISHING == 'true' && (github.event_name == 'schedule' || inputs.publish == true) }}
 
     steps:
       - name: Checkout repository
@@ -106,9 +108,7 @@ jobs:
           YOUTUBE_CLIENT_SECRETS: .credentials/youtube-client-secrets.json
           YOUTUBE_TOKEN: .credentials/youtube-token.json
           YOUTUBE_PRIVACY_STATUS: ${{ vars.YOUTUBE_PRIVACY_STATUS || 'private' }}
-        run: |
-          set -euo pipefail
-          python -m yoddha --publish
+        run: python -m yoddha --publish
 
       - name: Synthetic dry run
         if: env.PUBLISH != 'true'
@@ -116,8 +116,9 @@ jobs:
           set -euo pipefail
           python -m yoddha --dry-run
 
-      - name: Save persistent workflow state
-        if: success() && github.ref == 'refs/heads/main' && steps.state.outcome == 'success'
+      # Save state even when an earlier step fails, if state loaded successfully.
+      - name: Save workflow state
+        if: always() && github.ref == 'refs/heads/main' && steps.state.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -142,3 +143,4 @@ jobs:
           rm -f .credentials/youtube-client-secrets.json
           rm -f .credentials/youtube-token.json
 
+    
