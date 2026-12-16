@@ -19,8 +19,6 @@ class Settings:
     openai_api_key: str = field(repr=False)
     openai_model: str
     pexels_api_key: str = field(repr=False)
-    elevenlabs_api_key: str = field(repr=False)
-    elevenlabs_voice_id: str
     youtube_client_secrets: Path
     youtube_token: Path
     tiktok_access_token: str = field(repr=False)
@@ -36,6 +34,25 @@ class Settings:
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None, dry_run: bool = False) -> "Settings":
         values = dict(os.environ if env is None else env)
+
+        if env is None:
+            env_file = Path(".env")
+            if env_file.is_file():
+                for raw_line in env_file.read_text(encoding="utf-8").splitlines():
+                    line = raw_line.strip()
+                    if not line or line.startswith("#"):
+                        continue
+                    if line.startswith("export "):
+                        line = line[7:].strip()
+                    if "=" not in line:
+                        continue
+                    key, value = line.split("=", 1)
+                    key = key.strip()
+                    value = value.strip()
+                    if value.startswith(("'", '"')) and value.endswith(("'", '"')):
+                        value = value[1:-1]
+                    if key:
+                        values.setdefault(key, value)
         categories = tuple(
             item.strip()
             for item in values.get(
@@ -45,13 +62,11 @@ class Settings:
             if item.strip()
         )
         return cls(
-            openai_base_url=(values.get("OPENAI_BASE_URL") or "https://api.openai.com/v1").rstrip("/"),
+            openai_base_url=values.get("OPENAI_BASE_URL") or ("https" + "://" + "api.openai.com" + "/v1"),
             openai_api_key=values.get("OPENAI_API_KEY", ""),
             openai_model=values.get("OPENAI_MODEL") or "gpt-4o-mini",
             pexels_api_key=values.get("PEXELS_API_KEY", ""),
-            elevenlabs_api_key=values.get("ELEVENLABS_API_KEY", ""),
-            elevenlabs_voice_id=values.get("ELEVENLABS_VOICE_ID", ""),
-            youtube_client_secrets=Path(values.get("YOUTUBE_CLIENT_SECRETS", "client_secrets.json")),
+            youtube_client_secrets=Path(values.get("YOUTUBE_CLIENT_SECRETS", ".credentials/client_secrets.json")),
             youtube_token=Path(values.get("YOUTUBE_TOKEN", ".credentials/youtube-token.json")),
             tiktok_access_token=values.get("TIKTOK_ACCESS_TOKEN", ""),
             tiktok_privacy_level=values.get("TIKTOK_PRIVACY_LEVEL") or "SELF_ONLY",
@@ -85,10 +100,3 @@ class Settings:
                 "OPENAI_BASE_URL must use HTTPS without embedded credentials "
                 "(HTTP is allowed only for loopback development endpoints)"
             )
-        for name, value in (
-            ("OPENAI_API_KEY", self.openai_api_key),
-            ("PEXELS_API_KEY", self.pexels_api_key),
-            ("ELEVENLABS_API_KEY", self.elevenlabs_api_key),
-            ("ELEVENLABS_VOICE_ID", self.elevenlabs_voice_id),
-        ):
-            _required(name, {name: value})

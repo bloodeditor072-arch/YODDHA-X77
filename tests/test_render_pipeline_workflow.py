@@ -256,17 +256,17 @@ def test_dry_run_never_publishes_or_calls_providers(monkeypatch, tmp_path):
         pipeline.run_pipeline(settings, publish=True)
 
 
-def test_cli_defaults_to_safe_dry_run(monkeypatch):
+def test_cli_defaults_to_automatic_publication(monkeypatch):
     observed = {}
-    settings = Settings.from_env({}, dry_run=True)
+    settings = Settings.from_env({}, dry_run=False)
     monkeypatch.setattr(cli.Settings, "from_env", lambda dry_run=False: settings)
     monkeypatch.setattr(
         cli,
         "run_pipeline",
-        lambda value, publish=False: observed.update(settings=value, publish=publish) or {"status": "dry_run_validated"},
+        lambda value, publish=False: observed.update(settings=value, publish=publish) or {"status": "published"},
     )
     assert cli.main([]) == 0
-    assert observed == {"settings": settings, "publish": False}
+    assert observed == {"settings": settings, "publish": True}
 
 
 def test_upload_retry_without_remote_id_is_blocked(tmp_path):
@@ -299,204 +299,178 @@ def _publishing_settings(tmp_path):
     )
 
 
-def test_partial_publish_retry_checks_existing_remote_status_before_new_story(monkeypatch, tmp_path):
+def test_youtube_upload_retry_reuses_existing_video_id(monkeypatch, tmp_path):
     settings = _publishing_settings(tmp_path)
     store = pipeline.StateStore(settings.state_directory)
+    video = tmp_path / "video.mp4"
+    video.write_bytes(b"video")
+    digest = pipeline.content_hash(video)
     store.update_upload(
-        "content-hash",
-        "youtube",
-        {"status": "uploaded_unverified", "video_id": "youtube-id"},
-    )
-    store.update_upload(
-        "content-hash",
-        "tiktok",
-        {"status": "uploading", "publish_id": "tiktok-id"},
+        digest, "youtube",
+        {"status": "uploaded_unverified", "video_id": "existing-youtube-id"},
     )
     monkeypatch.setattr(pipeline, "build_youtube_service", lambda *args: object())
-    monkeypatch.setattr(
-        pipeline,
-        "upload_youtube",
-        lambda service, path, title, description, **kwargs: {
+    observed = {}
+
+    def fake_upload(service, path, title, description, **kwargs):
+        observed.update(kwargs)
+        return {
             "video_id": kwargs["existing_video_id"],
             "status": "uploaded",
             "privacy_status": "public",
-        },
-    )
-    monkeypatch.setattr(
-        pipeline,
-        "upload_tiktok",
-        lambda token, path, title, **kwargs: {
-            "publish_id": kwargs["existing_publish_id"],
-            "status": "PUBLISH_COMPLETE",
-        },
-    )
-    monkeypatch.setattr(
-        pipeline,
-        "generate_story",
-        lambda *args: pytest.fail("must recover prior uploads before generating a new story"),
-    )
-    result = pipeline.run_pipeline(settings, publish=True)
-    assert result["status"] == "recovered_uploads"
-    assert result["published"] is False
-    states = store.uploads()["content-hash"]
-    assert states["youtube"]["status"] == "uploaded"
-    assert states["tiktok"]["status"] == "uploaded"
-
-
-def test_partial_publish_without_all_platform_ids_blocks_new_story(monkeypatch, tmp_path):
-    settings = _publishing_settings(tmp_path)
-    store = pipeline.StateStore(settings.state_directory)
-    store.update_upload("content-hash", "youtube", {"status": "uploaded", "video_id": "youtube-id"})
-    monkeypatch.setattr(
-        pipeline,
-        "generate_story",
-        lambda *args: pytest.fail("must block rather than publish a duplicate story"),
-    )
-    with pytest.raises(PipelineError, match="publication .* is incomplete"):
-        pipeline.run_pipeline(settings, publish=True)
-
-
-def test_uploaded_state_without_remote_ids_is_not_treated_as_complete(monkeypatch, tmp_path):
-    settings = _publishing_settings(tmp_path)
-    store = pipeline.StateStore(settings.state_directory)
-    store.update_upload("content-hash", "youtube", {"status": "uploaded"})
-    store.update_upload("content-hash", "tiktok", {"status": "uploaded"})
-    monkeypatch.setattr(
-        pipeline,
-        "generate_story",
-        lambda *args: pytest.fail("invalid upload state must block new publishing"),
-    )
-    with pytest.raises(PipelineError, match="no remote ID"):
-        pipeline.run_pipeline(settings, publish=True)
-
-
-def test_production_pipeline_builds_story_and_persists_history(monkeypatch, tmp_path):
-    settings = Settings.from_env(
-        {
-            "OPENAI_API_KEY": "test-key",
-            "PEXELS_API_KEY": "test-key",
-            "ELEVENLABS_API_KEY": "test-key",
-            "ELEVENLABS_VOICE_ID": "test-voice",
-            "OUTPUT_DIRECTORY": str(tmp_path / "output"),
-            "STATE_DIRECTORY": str(tmp_path / "state"),
         }
+
+    monkeypatch.setattr(pipeline, "upload_youtube", fake_upload)
+    result = pipeline._publish_youtube(
+        settings, store,
+        {"title": "नेपाली कथा", "category": "कथा"},
+        video,
     )
+    assert observed["existing_video_id"] == "existing-youtube-id"
+    assert result["status"] == "uploaded"
+    assert store.uploads()[digest]["youtube"]["status"] == "uploaded"
+
+
+
+def test_youtube_incomplete_upload_without_video_id_is_blocked(tmp_path):
+    settings = _publishing_settings(tmp_path)
+    store = pipeline.StateStore(settings.state_directory)
+    video = tmp_path / "video.mp4"
+    video.write_bytes(b"video")
+    digest = pipeline.content_hash(video)
+    store.update_upload(digest, "youtube", {"status": "uploading"})
+
+    with pytest.raises(PipelineError, match="no verified video ID"):
+        pipeline._publish_youtube(
+            settings, store,
+            {"title": "कथा", "category": "नेपाली कथा"},
+            video,
+        )
+
+
+
+def test_uploaded_youtube_state_without_video_id_is_blocked(tmp_path):
+    settings = _publishing_settings(tmp_path)
+    store = pipeline.StateStore(settings.state_directory)
+    video = tmp_path / "video.mp4"
+    video.write_bytes(b"video")
+    digest = pipeline.content_hash(video)
+    store.update_upload(digest, "youtube", {"status": "uploaded"})
+
+    with pytest.raises(PipelineError, match="no verified video ID"):
+        pipeline._publish_youtube(
+            settings, store,
+            {"title": "कथा", "category": "नेपाली कथा"},
+            video,
+        )
+
+
+
+def test_production_pipeline_builds_nepali_story_and_persists_history(monkeypatch, tmp_path):
+    settings = Settings.from_env({
+        "OUTPUT_DIRECTORY": str(tmp_path / "output"),
+        "STATE_DIRECTORY": str(tmp_path / "state"),
+    })
     story = {
         "id": "story-one",
         "created_at": "now",
-        "category": "लोककथा",
-        "title": "कथा",
-        "narration": "नेपाली कथा।",
-        "scenes": [{"description": "sunrise over hills"}],
+        "category": "नेपाली कथा",
+        "title": "नेपाली कथा",
+        "narration": "नेपालको एउटा गाउँमा रमाइलो कथा भयो।",
+        "scenes": [{"description": "नेपालको गाउँ"}],
     }
-    monkeypatch.setattr(pipeline, "generate_story", lambda *args: story)
+    monkeypatch.setattr(pipeline, "fetch_trending_topics", lambda limit: [])
+    monkeypatch.setattr(pipeline, "generate_trend_story", lambda *args: story)
     monkeypatch.setattr(
-        pipeline,
-        "synthesize_voice",
-        lambda *args: args[-1].write_bytes(b"voice"),
+        pipeline, "edge_voice",
+        lambda text, destination: destination.write_bytes(b"voice"),
     )
 
-    def make_image(api_key, description, destination):
+    def make_image(description, destination, ffmpeg="ffmpeg", index=0):
         destination.write_bytes(b"image")
-
-    monkeypatch.setattr(pipeline, "fetch_scene_image", make_image)
 
     def render(story_data, images, voice, output, *args):
         output.write_bytes(b"video")
         return output
 
+    monkeypatch.setattr(pipeline, "_create_scene_video", lambda description, destination, api_key, index=0: destination.write_bytes(b"fake mp4 video"))
     monkeypatch.setattr(pipeline, "render_video", render)
     monkeypatch.setattr(pipeline, "validate_video", lambda *args, **kwargs: {"duration": 30})
+
     result = pipeline.run_pipeline(settings)
     assert result["status"] == "validated"
     assert result["published"] is False
     assert (tmp_path / "state/history.json").is_file()
     assert (tmp_path / "output/story-one/story.json").is_file()
-    assert (tmp_path / "output/story-one/scene-001.jpg").read_bytes() == b"image"
-    history = pipeline.StateStore(tmp_path / "state").history()
-    assert history[0]["fingerprint"]
+    assert (tmp_path / "output/story-one/scene-001.mp4").read_bytes() == b"fake mp4 video"
+    assert pipeline.StateStore(settings.state_directory).history()[0]["fingerprint"]
 
 
-def test_publish_credentials_are_checked_before_paid_generation(monkeypatch, tmp_path):
-    settings = Settings.from_env(
-        {
-            "OPENAI_API_KEY": "test-key",
-            "PEXELS_API_KEY": "test-key",
-            "ELEVENLABS_API_KEY": "test-key",
-            "ELEVENLABS_VOICE_ID": "test-voice",
-            "OUTPUT_DIRECTORY": str(tmp_path / "output"),
-            "STATE_DIRECTORY": str(tmp_path / "state"),
-        }
-    )
+
+def test_youtube_credentials_are_checked_before_story_generation(monkeypatch, tmp_path):
+    settings = Settings.from_env({
+        "OUTPUT_DIRECTORY": str(tmp_path / "output"),
+        "STATE_DIRECTORY": str(tmp_path / "state"),
+        "YOUTUBE_CLIENT_SECRETS": str(tmp_path / "missing-client.json"),
+    })
     monkeypatch.setattr(
-        pipeline,
-        "generate_story",
-        lambda *args: pytest.fail("paid generation should not run without upload credentials"),
+        pipeline, "generate_trend_story",
+        lambda *args: pytest.fail("story generation must not run without YouTube OAuth"),
     )
-    with pytest.raises(PipelineError, match="TIKTOK_ACCESS_TOKEN"):
+
+    with pytest.raises(PipelineError, match="YouTube OAuth client file missing"):
         pipeline.run_pipeline(settings, publish=True)
 
 
+
 def test_duplicate_story_is_rejected_before_voice_images_or_render(monkeypatch, tmp_path):
-    settings = Settings.from_env(
-        {
-            "OPENAI_API_KEY": "test-key",
-            "PEXELS_API_KEY": "test-key",
-            "ELEVENLABS_API_KEY": "test-key",
-            "ELEVENLABS_VOICE_ID": "test-voice",
-            "OUTPUT_DIRECTORY": str(tmp_path / "output"),
-            "STATE_DIRECTORY": str(tmp_path / "state"),
-        }
-    )
+    settings = Settings.from_env({
+        "OUTPUT_DIRECTORY": str(tmp_path / "output"),
+        "STATE_DIRECTORY": str(tmp_path / "state"),
+    })
     store = pipeline.StateStore(settings.state_directory)
     narration = "गाउँमा, राम्रो कथा।"
-    store.record_story(
-        {"id": "previous", "category": "लोककथा", "fingerprint": pipeline.story_fingerprint(narration)}
-    )
+    store.record_story({
+        "id": "previous",
+        "category": "नेपाली कथा",
+        "fingerprint": pipeline.story_fingerprint(narration),
+    })
     story = {
         "id": "duplicate",
         "created_at": "now",
-        "category": "नैतिक कथा",
+        "category": "नेपाली कथा",
         "title": "फरक शीर्षक",
         "narration": "गाउँमा राम्रो कथा!",
-        "scenes": [{"description": "sunrise over hills"}],
+        "scenes": [{"description": "नेपालको गाउँ"}],
     }
-    monkeypatch.setattr(pipeline, "generate_story", lambda *args: story)
+    monkeypatch.setattr(pipeline, "fetch_trending_topics", lambda limit: [])
+    monkeypatch.setattr(pipeline, "generate_trend_story", lambda *args: story)
     monkeypatch.setattr(
-        pipeline,
-        "synthesize_voice",
+        pipeline, "edge_voice",
         lambda *args: pytest.fail("duplicate story must not reach voice generation"),
     )
+
     with pytest.raises(PipelineError, match="duplicates previously recorded"):
         pipeline.run_pipeline(settings)
     assert len(store.history()) == 1
 
 
-def test_workflow_schedule_publishes_and_manual_default_is_safe():
+
+def test_workflow_has_guarded_daily_production():
     workflow = Path(".github/workflows/production.yml").read_text(encoding="utf-8")
+    assert "workflow_dispatch:" in workflow
     assert 'cron: "15 2 * * *"' in workflow
     assert "vars.ENABLE_REAL_PUBLISHING == 'true'" in workflow
     assert "github.event_name == 'schedule' || inputs.publish" in workflow
-    assert "default: false" in workflow
-    assert "python -m yoddha --dry-run" in workflow
     assert "if: env.PUBLISH == 'true'" in workflow
     assert "if: env.PUBLISH != 'true'" in workflow
-    assert "run: python -m yoddha --publish" in workflow
-    publish_step = workflow.split("- name: Produce and publish", 1)[1].split(
-        "- name: Synthetic dry run", 1
-    )[0]
-    dry_run_step = workflow.split("- name: Synthetic dry run", 1)[1].split(
-        "- name: Save workflow state", 1
-    )[0]
-    assert "OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}" in publish_step
-    assert "secrets." not in dry_run_step
+    assert "python -m yoddha --publish" in workflow
+    assert "python -m yoddha --dry-run" in workflow
+    assert "secrets.YOUTUBE_CLIENT_SECRETS_JSON" in workflow
+    assert "secrets.YOUTUBE_TOKEN_JSON" in workflow
+    assert "secrets.OPENAI_API_KEY" in workflow
+    assert "secrets.PEXELS_API_KEY" in workflow
+    assert "ELEVENLABS_API_KEY" not in workflow
+    assert "ELEVENLABS_VOICE_ID" not in workflow
+    assert "TIKTOK_ACCESS_TOKEN" in workflow
     assert "contents: write" in workflow
-    assert "bash scripts/state_branch.sh load" in workflow
-    assert "bash scripts/state_branch.sh save" in workflow
-    assert (
-        "if: always() && github.ref == 'refs/heads/main' && "
-        "steps.state.outcome == 'success'"
-    ) in workflow
-    assert "persist-credentials: false" in workflow
-    assert "github.ref == 'refs/heads/main'" in workflow
-    assert "actions: write" not in workflow

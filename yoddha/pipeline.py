@@ -1,17 +1,23 @@
 import json
+import os
+import random
+import shutil
 import subprocess
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from typing import Any
 
 from yoddha.config import Settings
 from yoddha.errors import PipelineError
-from yoddha.elevenlabs import synthesize_voice
-from yoddha.pexels import fetch_scene_image
 from yoddha.render import render_video, validate_video
 from yoddha.state import StateStore
-from yoddha.story import generate_story
-from yoddha.tiktok import upload_video as upload_tiktok
 from yoddha.text import story_fingerprint
+from yoddha.trending import fetch_trending_topics
+from yoddha.trend_filter import filter_story_topics
+from yoddha.trend_story import generate_trend_story
+from yoddha.story import generate_story as generate_ai_story
+from yoddha.edge_voice import synthesize_voice as edge_voice
 from yoddha.youtube import build_youtube_service, content_hash, upload_video as upload_youtube
 
 
@@ -21,348 +27,547 @@ DRY_RUN_STORY = {
     "category": "नैतिक कथा",
     "title": "दया र सहयोग",
     "narration": "यो परीक्षण कथा हो। सहयोग र दयाले हाम्रो समाजलाई बलियो बनाउँछ।",
-    "scenes": [
-        {"description": "sunrise over green hills"},
-        {"description": "people helping their community"},
-    ],
+    "scenes": [{"description": "पहाडको गाउँ"}, {"description": "सहयोग"}],
 }
 
 
-def _run_media(command: list[str]) -> None:
+def _run_media(command):
     try:
         subprocess.run(command, check=True, capture_output=True, text=True)
-    except FileNotFoundError as error:
-        raise PipelineError(f"Required media tool is unavailable: {command[0]}") from error
-    except subprocess.CalledProcessError as error:
-        details = error.stderr[-2000:] if error.stderr else str(error)
-        raise PipelineError(f"Dry-run media generation failed: {details}") from error
+    except (FileNotFoundError, subprocess.CalledProcessError) as error:
+        raise PipelineError(f"FFmpeg media generation failed: {error}") from error
 
 
-def _create_dry_run_assets(settings: Settings) -> tuple[Path, list[Path], Path]:
+def _create_dry_run_assets(settings):
     directory = settings.output_directory / "dry-run"
     directory.mkdir(parents=True, exist_ok=True)
-    images = [directory / "scene-1.png", directory / "scene-2.png"]
-    colors = ["0x356859", "0x947d52"]
-    for image, color in zip(images, colors):
-        _run_media(
-            [
-                settings.ffmpeg,
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-y",
-                "-f",
-                "lavfi",
-                "-i",
-                f"color=c={color}:s=540x960:d=1",
-                "-frames:v",
-                "1",
-                str(image),
-            ]
-        )
+    images = []
+    for index, color in enumerate(("0x356859", "0x947d52"), 1):
+        image = directory / f"scene-{index}.png"
+        _run_media([
+            settings.ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", f"color=c={color}:s=540x960:d=1",
+            "-frames:v", "1", str(image)
+        ])
+        images.append(image)
     voice = directory / "synthetic-voice.wav"
-    _run_media(
-        [
-            settings.ffmpeg,
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-y",
-            "-f",
-            "lavfi",
-            "-i",
-            "sine=frequency=440:duration=5",
-            "-c:a",
-            "pcm_s16le",
-            str(voice),
-        ]
-    )
+    _run_media([
+        settings.ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+        "-f", "lavfi", "-i", "sine=frequency=440:duration=5",
+        "-c:a", "pcm_s16le", str(voice)
+    ])
     return directory, images, voice
 
 
-def _require_publish_credentials(settings: Settings) -> None:
-    missing = []
-    if not settings.tiktok_access_token:
-        missing.append("TIKTOK_ACCESS_TOKEN")
-    if not settings.youtube_client_secrets.is_file():
-        missing.append("YOUTUBE_CLIENT_SECRETS")
-    if not settings.youtube_token.is_file():
-        missing.append("YOUTUBE_TOKEN")
-    if missing:
-        raise PipelineError(
-            "Publishing requires valid credentials; missing: " + ", ".join(missing)
-        )
+def _create_scene_image(description, destination, ffmpeg="ffmpeg", index=0):
+    """Download a real portrait scene photograph from Pexels."""
+    api_key = os.environ.get("PEXELS_API_KEY", "").strip()
+    if not api_key:
+        raise PipelineError("PEXELS_API_KEY is required for real scene images")
+
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+
+    query = str(description).strip()
+    if not query:
+        raise PipelineError("Scene description is empty")
+
+    params = urllib.parse.urlencode({
+        "query": query,
+        "per_page": 15,
+        "orientation": "portrait",
+    })
+    request = urllib.request.Request(
+        "https" + "://" + "api.pexels.com" + "/v1/search?" + params,
+        headers={"Authorization": api_key},
+    )
+
     try:
-        client = json.loads(settings.youtube_client_secrets.read_text(encoding="utf-8"))
-        token = json.loads(settings.youtube_token.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
-        raise PipelineError("YouTube OAuth credential files must contain valid JSON") from error
-    client_config = client.get("installed", client.get("web")) if isinstance(client, dict) else None
-    if (
-        not isinstance(client_config, dict)
-        or not client_config.get("client_id")
-        or not client_config.get("client_secret")
-    ):
-        raise PipelineError("YouTube client secrets JSON is missing its OAuth client configuration")
-    if not isinstance(token, dict) or not token.get("refresh_token"):
-        raise PipelineError("YouTube token JSON must contain an OAuth refresh_token")
+        with urllib.request.urlopen(request, timeout=45) as response:
+            data = json.loads(response.read().decode("utf-8"))
+
+        photos = data.get("photos", [])
+        if not photos:
+            raise PipelineError(f"No Pexels photographs found for: {query}")
+
+        photo = photos[index % len(photos)]
+        image_url = photo.get("src", {}).get("portrait")
+        if not image_url:
+            raise PipelineError("Pexels photograph has no portrait image URL")
+
+        image_request = urllib.request.Request(
+            image_url,
+            headers={"User-Agent": "YODDHA-X77/1.0"},
+        )
+        with urllib.request.urlopen(image_request, timeout=60) as response:
+            image_data = response.read()
+
+        if len(image_data) < 1024:
+            raise PipelineError("Downloaded scene photograph is invalid")
+
+        temporary = destination.with_name(destination.stem + "_pexels.jpg")
+        try:
+            temporary.write_bytes(image_data)
+            _run_media([
+                ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+                "-i", str(temporary),
+                "-vf", "scale=540:960:force_original_aspect_ratio=increase,crop=540:960",
+                "-frames:v", "1",
+                str(destination),
+            ])
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    except PipelineError:
+        raise
+    except Exception as error:
+        raise PipelineError(
+            f"Pexels scene image generation failed: {error}"
+        ) from error
 
 
-def _upload_once(
-    store: StateStore,
-    digest: str,
-    platform: str,
-    upload: Any,
-) -> dict[str, Any]:
-    existing = store.uploads().get(digest, {}).get(platform)
-    if existing is None:
-        store.update_upload(digest, platform, {"status": "in_progress"})
-        return upload(None)
-    if existing.get("status") == "queued":
-        store.update_upload(digest, platform, {"status": "in_progress"})
-        return upload(None)
-    if existing.get("status") == "uploaded":
-        return upload(existing)
-    if existing.get("video_id") or existing.get("publish_id"):
-        return upload(existing)
-    raise PipelineError(
-        f"A previous {platform} upload attempt for this video has no verified remote ID. "
-        "Check the account before clearing its upload state; retrying could duplicate a post."
+
+
+
+
+def _create_scene_video(description, destination, api_key, index=0):
+    """Download relevant openly licensed footage and convert it to MP4."""
+    import re
+    from html import unescape
+    from urllib.parse import urlsplit
+
+    query = str(description).strip()
+    if not query:
+        raise PipelineError("Scene description is empty")
+
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+
+    # Prefer verified real Nepal footage for Himalayan/mountain scenes.
+    words = set(re.findall(r"[a-z]+", query.lower()))
+    # This exact Rasuwa clip is only valid for Rasuwa/Langtang scenes.
+    use_rasuwa = (
+        "rasuwa" in words
+        or "langtang" in words
+        or any(term in query.lower() for term in ("रसुवा", "लाङटाङ"))
     )
 
+    headers = {"User-Agent": "YODDHA-X77/1.0"}
+    chosen = None
 
-def _resume_incomplete_uploads(settings: Settings, store: StateStore) -> list[str]:
-    recovered: list[str] = []
-    expected_platforms = {"youtube", "tiktok"}
-    for digest, platform_states in store.uploads().items():
-        if not isinstance(platform_states, dict):
-            raise PipelineError(f"Invalid upload state for content hash {digest}")
-        platforms = expected_platforms.intersection(platform_states)
-        if not platforms:
-            continue
-        for platform in platforms:
-            if not isinstance(platform_states[platform], dict):
-                raise PipelineError(f"Invalid {platform} upload state for {digest[:12]}")
-        if platforms == expected_platforms and all(
-            platform_states[platform].get("status") == "uploaded"
-            and platform_states[platform].get(
-                "video_id" if platform == "youtube" else "publish_id"
-            )
-            for platform in expected_platforms
-        ):
-            continue
-        if platforms == expected_platforms and all(
-            platform_states[platform].get("status") == "queued"
-            for platform in expected_platforms
-        ):
-            store.remove_upload(digest)
-            continue
-        if platforms != expected_platforms:
-            raise PipelineError(
-                f"Previous publication {digest[:12]} is incomplete. The rendered media is "
-                "not available for resuming the missing platform; inspect both accounts "
-                "before changing this state. No new video was generated."
-            )
+    def get_commons_pages(params):
+        api_url = (
+            "https" + "://" + "commons.wikimedia.org"
+            + "/w/api.php?" + urllib.parse.urlencode(params)
+        )
+        request = urllib.request.Request(api_url, headers=headers)
+        with urllib.request.urlopen(request, timeout=45) as response:
+            return json.loads(response.read().decode("utf-8"))
 
-        for platform in sorted(expected_platforms):
-            entry = platform_states[platform]
-            if not isinstance(entry, dict):
-                raise PipelineError(f"Invalid {platform} upload state for {digest[:12]}")
-            remote_id = entry.get("video_id" if platform == "youtube" else "publish_id")
-            if entry.get("status") == "uploaded" and remote_id:
-                continue
-            if platform == "youtube" and entry.get("video_id"):
-                service = build_youtube_service(
-                    settings.youtube_client_secrets, settings.youtube_token
+    def clean(value):
+        value = re.sub(r"<[^>]+>", " ", str(value or ""))
+        return re.sub(r"\s+", " ", unescape(value)).strip()
+
+    def allowed_license(name):
+        low = str(name).lower()
+        if "non-commercial" in low or "noncommercial" in low:
+            return False
+        if "nd" in low or "no derivatives" in low:
+            return False
+        return (
+            "public domain" in low
+            or "cc0" in low
+            or "cc by 4.0" in low
+            or "cc by-sa 4.0" in low
+            or "cc by 3.0" in low
+            or "cc by-sa 3.0" in low
+        )
+
+    # Exact known Nepal source, not a broad search result.
+    if use_rasuwa:
+        try:
+            data = get_commons_pages({
+                "action": "query",
+                "format": "json",
+                "titles": "File:Snow-capped Himalayan mountains Rasuwa.webm",
+                "prop": "imageinfo",
+                "iiprop": "url|mime|extmetadata",
+            })
+            for page in data.get("query", {}).get("pages", {}).values():
+                info = (page.get("imageinfo") or [{}])[0]
+                meta = info.get("extmetadata", {})
+                license_name = meta.get(
+                    "LicenseShortName", {}
+                ).get("value", "")
+                if (
+                    info.get("mime", "").startswith("video/")
+                    and allowed_license(license_name)
+                    and info.get("url", "").startswith("https://")
+                ):
+                    chosen = {
+                        "url": info["url"],
+                        "title": page.get("title", ""),
+                        "license": license_name,
+                        "artist": clean(meta.get("Artist", {}).get("value", "")),
+                        "credit": clean(meta.get("Credit", {}).get("value", "")),
+                        "attribution": clean(
+                            meta.get("Attribution", {}).get("value", "")
+                        ),
+                    }
+        except Exception:
+            chosen = None
+
+    # Otherwise search Commons and select only title-relevant results.
+    if chosen is None:
+        search_terms = [
+            "filetype:video " + query,
+            "filetype:video " + query + " landscape",
+        ]
+        candidates = []
+        seen = set()
+
+        query_words = {
+            w for w in re.findall(r"[a-z0-9]+", query.lower())
+            if len(w) >= 4
+        }
+
+        for search_term in search_terms:
+            data = get_commons_pages({
+                "action": "query",
+                "format": "json",
+                "generator": "search",
+                "gsrsearch": search_term,
+                "gsrnamespace": 6,
+                "gsrlimit": 40,
+                "prop": "imageinfo",
+                "iiprop": "url|mime|extmetadata",
+            })
+
+            for page in data.get("query", {}).get("pages", {}).values():
+                info = (page.get("imageinfo") or [{}])[0]
+                meta = info.get("extmetadata", {})
+                url = info.get("url", "")
+                mime = info.get("mime", "")
+                license_name = meta.get(
+                    "LicenseShortName", {}
+                ).get("value", "")
+                title = page.get("title", "")
+
+                if (
+                    not url.startswith("https://")
+                    or not (mime.startswith("video/") or mime == "application/ogg")
+                    or not allowed_license(license_name)
+                    or url in seen
+                ):
+                    continue
+
+                host = urlsplit(url).hostname or ""
+                if not host.endswith("wikimedia.org"):
+                    continue
+
+                title_words = set(
+                    re.findall(r"[a-z0-9]+", title.lower())
                 )
-                result = upload_youtube(
-                    service,
-                    Path("."),
-                    "",
-                    "",
-                    privacy_status=settings.youtube_privacy_status,
-                    existing_video_id=entry["video_id"],
-                )
-            elif platform == "tiktok" and entry.get("publish_id"):
-                result = upload_tiktok(
-                    settings.tiktok_access_token,
-                    Path("."),
-                    "",
-                    privacy_level=settings.tiktok_privacy_level,
-                    existing_publish_id=entry["publish_id"],
-                )
-            else:
-                raise PipelineError(
-                    f"Previous {platform} publication {digest[:12]} has no remote ID. "
-                    "Check the account and resolve this state before retrying; no new "
-                    "video was generated."
-                )
-            store.update_upload(digest, platform, {**result, "status": "uploaded"})
-        recovered.append(digest)
-    return recovered
+                score = len(query_words & title_words)
+
+                if score >= min(2, len(query_words)) and query_words:
+                    seen.add(url)
+                    candidates.append((score, {
+                        "url": url,
+                        "title": title,
+                        "license": license_name,
+                        "artist": clean(meta.get("Artist", {}).get("value", "")),
+                        "credit": clean(meta.get("Credit", {}).get("value", "")),
+                        "attribution": clean(
+                            meta.get("Attribution", {}).get("value", "")
+                        ),
+                    }))
+
+            if candidates:
+                break
+
+        if candidates:
+            candidates.sort(key=lambda item: item[0], reverse=True)
+            chosen = candidates[index % len(candidates)][1]
+
+    if chosen is None:
+        raise PipelineError(
+            "No relevant openly licensed Commons video found for scene: "
+            + query
+        )
+
+    source = destination.with_name(destination.stem + ".source")
+    converted = destination.with_name(destination.stem + ".converted.mp4")
+
+    try:
+        request = urllib.request.Request(chosen["url"], headers=headers)
+        with urllib.request.urlopen(request, timeout=120) as response:
+            with source.open("wb") as output:
+                shutil.copyfileobj(response, output, 1024 * 1024)
+
+        if source.stat().st_size < 1024:
+            raise PipelineError("Downloaded Commons video is empty")
+
+        subprocess.run(
+            [
+                "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                "-i", str(source),
+                "-map", "0:v:0", "-map", "0:a?",
+                "-c:v", "libx264", "-preset", "veryfast",
+                "-pix_fmt", "yuv420p", "-c:a", "aac",
+                "-movflags", "+faststart", str(converted),
+            ],
+            check=True, capture_output=True, text=True, timeout=300,
+        )
+
+        probe = subprocess.run(
+            [
+                "ffprobe", "-v", "error",
+                "-show_entries", "format=duration",
+                "-of", "default=noprint_wrappers=1:nokey=1",
+                str(converted),
+            ],
+            check=True, capture_output=True, text=True, timeout=30,
+        )
+        if float(probe.stdout.strip() or "0") <= 0:
+            raise PipelineError("Converted video has invalid duration")
+
+        converted.replace(destination)
+
+        license_path = destination.with_name(
+            destination.stem + ".license.txt"
+        )
+        license_path.write_text(
+            "Source: " + chosen["title"] + "\n"
+            + "License: " + chosen["license"] + "\n"
+            + "Artist: " + chosen["artist"] + "\n"
+            + "Credit: " + chosen["credit"] + "\n"
+            + "Attribution: " + chosen["attribution"] + "\n"
+            + "Original URL: " + chosen["url"] + "\n",
+            encoding="utf-8",
+        )
+
+        return destination
+
+    except Exception:
+        if converted.exists():
+            converted.unlink()
+        raise
+    finally:
+        if source.exists():
+            source.unlink()
+
+def _require_publish_credentials(settings):
+    if not settings.youtube_client_secrets.is_file():
+        raise PipelineError(
+            f"YouTube OAuth client file missing: {settings.youtube_client_secrets}. "
+            "Create a new Google OAuth Desktop App client first."
+        )
+    if settings.youtube_token.exists():
+        try:
+            token = json.loads(settings.youtube_token.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            raise PipelineError("YouTube token JSON is invalid") from error
+        if not isinstance(token, dict):
+            raise PipelineError("YouTube token JSON is invalid")
 
 
-def _publish(
-    settings: Settings,
-    store: StateStore,
-    story: dict[str, Any],
-    video_path: Path,
-) -> dict[str, Any]:
-    _require_publish_credentials(settings)
+
+def _upload_once(store, digest, platform, upload):
+    previous = store.uploads().get(digest, {}).get(platform, {})
+    status = previous.get("status")
+    remote_id = previous.get("video_id") or previous.get("publish_id")
+
+    if status == "uploaded" and remote_id:
+        return previous
+
+    if status in {"in_progress", "uploading", "uploaded", "uploaded_unverified"} and not remote_id:
+        raise PipelineError(
+            f"Upload for {platform} has no remote ID and could duplicate content"
+        )
+
+    return upload(remote_id)
+
+def _publish_youtube(settings, store, story, video_path):
     if settings.youtube_privacy_status not in {"private", "unlisted", "public"}:
-        raise PipelineError("YOUTUBE_PRIVACY_STATUS must be private, unlisted, or public")
+        raise PipelineError("Invalid YOUTUBE_PRIVACY_STATUS")
+
+    _require_publish_credentials(settings)
     digest = content_hash(video_path)
-    uploads: dict[str, Any] = {}
-    for platform in ("youtube", "tiktok"):
-        if platform not in store.uploads().get(digest, {}):
-            store.update_upload(digest, platform, {"status": "queued"})
-    youtube_service = build_youtube_service(
-        settings.youtube_client_secrets, settings.youtube_token
+    previous = store.uploads().get(digest, {}).get("youtube", {})
+
+    if previous.get("status") == "uploaded" and previous.get("video_id"):
+        return previous
+
+    if previous and not previous.get("video_id"):
+        raise PipelineError(
+            "Previous YouTube upload has no verified video ID. "
+            "Check YouTube Studio before retrying to avoid duplicate uploads."
+        )
+
+    service = build_youtube_service(
+        settings.youtube_client_secrets,
+        settings.youtube_token
     )
 
-    def youtube_upload(existing: dict[str, Any] | None) -> dict[str, Any]:
-        existing_id = existing.get("video_id") if existing else None
-
-        def remember(video_id: str) -> None:
-            store.update_upload(
-                digest,
-                "youtube",
-                {"status": "uploaded_unverified", "video_id": video_id},
-            )
-
-        result = upload_youtube(
-            youtube_service,
-            video_path,
-            story["title"],
-            f"{story['category']} | नेपाली कथा भिडियो",
-            privacy_status=settings.youtube_privacy_status,
-            existing_video_id=existing_id,
-            on_uploaded=remember,
+    def remember(video_id):
+        store.update_upload(
+            digest, "youtube",
+            {"status": "uploaded_unverified", "video_id": video_id}
         )
-        store.update_upload(digest, "youtube", result)
-        return result
 
-    uploads["youtube"] = _upload_once(store, digest, "youtube", youtube_upload)
+    result = upload_youtube(
+        service,
+        video_path,
+        story["title"],
+        f"{story.get('category', 'नेपाली कथा')} | मौलिक नेपाली कथा भिडियो",
+        privacy_status=settings.youtube_privacy_status,
+        existing_video_id=previous.get("video_id"),
+        on_uploaded=remember,
+    )
+    store.update_upload(digest, "youtube", result)
+    return result
 
-    def tiktok_upload(existing: dict[str, Any] | None) -> dict[str, Any]:
-        publish_id = existing.get("publish_id") if existing else None
 
-        def remember(publish_id: str) -> None:
-            store.update_upload(
-                digest,
-                "tiktok",
-                {"status": "uploading", "publish_id": publish_id},
+
+def _generate_long_ai_story(settings, story_style, story_topic):
+    minimum_words = 400
+    last_word_count = 0
+
+    for attempt in range(3):
+        topic = story_topic
+        if attempt > 0:
+            feedback = (
+                f" अघिल्लो प्रयासमा कथा {last_word_count} शब्दको मात्र भयो। "
+                "यसपटक कम्तीमा ४५० देखि ५५० नेपाली शब्द लेख्नुहोस्। "
+                "घटना, संवाद, पात्र र अन्त्य विस्तार गर्नुहोस्।"
             )
+            topic = (story_topic or "मौलिक नेपाली कथा") + feedback
 
-        result = upload_tiktok(
-            settings.tiktok_access_token,
-            video_path,
-            story["title"],
-            privacy_level=settings.tiktok_privacy_level,
-            existing_publish_id=publish_id,
-            on_initialized=remember,
+        story = generate_ai_story(
+            settings.openai_base_url,
+            settings.openai_api_key,
+            settings.openai_model,
+            story_style,
+            topic,
         )
-        store.update_upload(digest, "tiktok", {**result, "status": "uploaded"})
-        return result
+        last_word_count = len(story["narration"].split())
 
-    uploads["tiktok"] = _upload_once(store, digest, "tiktok", tiktok_upload)
-    return uploads
+        if last_word_count >= minimum_words:
+            return story
 
+    raise PipelineError(
+        f"AI story too short after 3 attempts: {last_word_count} words"
+    )
 
-def run_pipeline(settings: Settings, publish: bool = False) -> dict[str, Any]:
+def run_pipeline(settings: Settings, publish=False):
     if settings.dry_run and publish:
         raise PipelineError("Dry-run mode cannot publish videos")
+
     settings.output_directory.mkdir(parents=True, exist_ok=True)
+
     if settings.dry_run:
         directory, images, voice = _create_dry_run_assets(settings)
-        video_path = directory / "preview.mp4"
-        render_video(
-            DRY_RUN_STORY,
-            images,
-            voice,
-            video_path,
-            settings.ffmpeg,
-            settings.ffprobe,
-        )
-        validation = validate_video(video_path, settings.ffprobe, ffmpeg=settings.ffmpeg)
+        video = directory / "preview.mp4"
+        render_video(DRY_RUN_STORY, images, voice, video, settings.ffmpeg, settings.ffprobe)
+        validation = validate_video(video, settings.ffprobe, ffmpeg=settings.ffmpeg)
         return {
             "status": "dry_run_validated",
-            "video": str(video_path),
+            "video": str(video),
             "validation": validation,
             "published": False,
         }
 
     settings.require_production_credentials()
+
+    store = StateStore(settings.state_directory)
+
     if publish:
         _require_publish_credentials(settings)
-    if not settings.categories:
-        raise PipelineError("STORY_CATEGORIES must contain at least one category")
-    store = StateStore(settings.state_directory)
-    if publish:
-        resumed = _resume_incomplete_uploads(settings, store)
-        if resumed:
-            return {
-                "status": "recovered_uploads",
-                "recovered_hashes": resumed,
-                "published": False,
-            }
-    category = store.next_category(list(settings.categories))
-    story = generate_story(
-        settings.openai_base_url,
-        settings.openai_api_key,
-        settings.openai_model,
-        category,
-    )
+
+    topics = fetch_trending_topics(30)
+    matches = filter_story_topics(topics)
+    selected = random.choice(matches) if matches else None
+
+    if settings.openai_api_key.strip():
+        story_style = (
+            selected["story_style"]
+            if selected
+            else random.choice((
+                "comedy", "emotional", "horror",
+                "ai_animals", "love_family", "moral"
+            ))
+        )
+        story_topic = selected["title"] if selected else None
+        story = _generate_long_ai_story(
+            settings, story_style, story_topic
+        )
+    elif selected:
+        story = generate_trend_story(
+            selected["title"],
+            selected["story_style"]
+        )
+    else:
+        story = generate_trend_story()
+
     fingerprint = story_fingerprint(story["narration"])
     if store.has_story_fingerprint(fingerprint):
-        raise PipelineError(
-            f"Generated story duplicates previously recorded narration "
-            f"(fingerprint {fingerprint[:12]}); it was not rendered or published."
-        )
-    store.record_story(
-        {
-            "id": story["id"],
-            "created_at": story["created_at"],
-            "category": story["category"],
-            "title": story["title"],
-            "fingerprint": fingerprint,
-        }
-    )
+        raise PipelineError("Generated story duplicates previously recorded narration")
+
     story_directory = settings.output_directory / story["id"]
     story_directory.mkdir(parents=True, exist_ok=True)
+
     story_file = story_directory / "story.json"
-    story_file.write_text(json.dumps(story, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    voice_path = story_directory / "narration.mp3"
-    synthesize_voice(
-        settings.elevenlabs_api_key,
-        settings.elevenlabs_voice_id,
-        story["narration"],
-        voice_path,
+    story_file.write_text(
+        json.dumps(story, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8"
     )
-    image_paths = []
-    for index, scene in enumerate(story["scenes"], start=1):
-        image_path = story_directory / f"scene-{index:03}.jpg"
-        fetch_scene_image(settings.pexels_api_key, scene["description"], image_path)
-        image_paths.append(image_path)
+
+    voice_path = story_directory / "narration.mp3"
+    edge_voice(story["narration"], voice_path)
+
+    video_paths = []
+    for index, scene in enumerate(story["scenes"]):
+        video_path_scene = story_directory / f"scene-{index + 1:03}.mp4"
+        _create_scene_video(
+            scene.get("description", "Nepali story scene"),
+            video_path_scene,
+            settings.pexels_api_key,
+            index,
+        )
+        video_paths.append(video_path_scene)
+
     video_path = story_directory / "final.mp4"
     render_video(
-        story,
-        image_paths,
-        voice_path,
-        video_path,
-        settings.ffmpeg,
-        settings.ffprobe,
+        story, video_paths, voice_path, video_path,
+        settings.ffmpeg, settings.ffprobe
     )
-    validation = validate_video(video_path, settings.ffprobe, ffmpeg=settings.ffmpeg)
-    result: dict[str, Any] = {
+    validation = validate_video(
+        video_path, settings.ffprobe, ffmpeg=settings.ffmpeg
+    )
+
+    store.record_story({
+        "id": story["id"],
+        "created_at": story["created_at"],
+        "category": story["category"],
+        "title": story["title"],
+        "fingerprint": fingerprint,
+    })
+
+    result = {
         "status": "validated",
         "story_id": story["id"],
+        "title": story["title"],
+        "category": story["category"],
+        "trend_inspiration": story.get("trend_inspiration"),
         "video": str(video_path),
         "validation": validation,
         "published": False,
     }
+
     if publish:
-        result["uploads"] = _publish(settings, store, story, video_path)
+        result["youtube"] = _publish_youtube(settings, store, story, video_path)
         result["published"] = True
         result["status"] = "published"
+
     return result

@@ -151,10 +151,9 @@ def test_dry_run_does_not_require_paid_provider_credentials():
     settings.require_production_credentials()
 
 
-def test_production_requires_provider_secrets():
+def test_production_does_not_require_paid_provider_secrets():
     settings = Settings.from_env({})
-    with pytest.raises(PipelineError, match="OPENAI_API_KEY"):
-        settings.require_production_credentials()
+    settings.require_production_credentials()
 
 
 def test_empty_action_variables_use_provider_defaults():
