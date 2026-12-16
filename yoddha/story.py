@@ -1,4 +1,5 @@
 import json
+import re
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -7,7 +8,7 @@ from yoddha.errors import ProviderError
 from yoddha.http_client import request_json
 
 
-def generate_story(base_url: str, api_key: str, model: str, category: str) -> dict[str, Any]:
+def generate_story(base_url: str, api_key: str, model: str, category: str, topic: str | None = None) -> dict[str, Any]:
     response = request_json(
         "POST",
         f"{base_url}/chat/completions",
@@ -15,26 +16,68 @@ def generate_story(base_url: str, api_key: str, model: str, category: str) -> di
         body={
             "model": model,
             "temperature": 0.8,
+            "max_tokens": 4096,
             "messages": [
                 {
                     "role": "system",
-                    "content": (
-                        "तपाईं नेपाली कथाकार हुनुहुन्छ। नेपाली देवनागरीमा मौलिक, "
-                        "परिवारमैत्री र दृश्यात्मक कथा लेख्नुहोस्। केवल JSON दिनुहोस्: "
-                        '{"title":"...","narration":"...","scenes":[{"description":"..."}]}। '
-                        "कथा ६० देखि १२० सेकेन्डको वाचनका लागि हो। प्रत्येक scene को "
-                        "description छोटो English visual description हो, stock-photo "
-                        "खोज्न मिल्ने गरी।"
+                    "content": ((
+                        "तपाईं अनुभवी नेपाली कथाकार हुनुहुन्छ। नेपाली देवनागरीमा "
+                        "मनोरञ्जक नेपाली कथा देवनागरी लिपिमा लेख्नुहोस्। "
+                        "कथा र narration पूर्ण रूपमा नेपाली भाषामा हुनुपर्छ। "
+                        "अंग्रेजी शब्द narration मा प्रयोग नगर्नुहोस्। "
+                        "कथा ४ देखि ५ मिनेटमा सुनाउन मिल्ने लामो हुनुपर्छ। Narration करिब ४५० देखि ५५० नेपाली शब्दको हुनुपर्छ। "
+                        "कथामा स्पष्ट सुरुवात, समस्या वा रोचक घटना, उत्कर्ष र "
+                        "सन्तोषजनक अन्त्य हुनुपर्छ। पात्रको नाम, उमेर, सम्बन्ध र "
+                        "घटनाक्रम सुरुदेखि अन्त्यसम्म मिल्नुपर्छ। बालबालिकालाई "
+                        "वयस्कको वैवाहिक सम्बन्धमा नदेखाउनुहोस्। अस्वाभाविक "
+                        "सम्बन्ध, अर्थहीन वाक्य, बनावटी शब्द र अनावश्यक दोहोराइ "
+                        "नलेख्नुहोस्। संवाद नेपाली बोलचालको स्वाभाविक शैलीमा "
+                        "लेख्नुहोस्। विधाअनुसार हास्य, भावना, रहस्य, डर, प्रेम, "
+                        "पारिवारिक वा नैतिक सन्देश समावेश गर्नुहोस्। "
+                        "केवल valid JSON दिनुहोस्, Markdown code fence नदिनुहोस्। "
+                        "JSON संरचना: "
+                        '{"title":"नेपाली शीर्षक","narration":"नेपाली कथा","scenes":[{"description":"English visual description"}]}। '
+                        "कथाको घटनाक्रमअनुसार १२ देखि १८ वटा छोटा English scene descriptions दिनुहोस्। "
+                        "हरेक दृश्य narration सँग मिल्नुपर्छ। कथा छोट्याएर समाप्त नगर्नुहोस् र सबै दृश्यमा कथाको क्रम कायम राख्नुहोस्।"
+                    )
                     ),
                 },
-                {"role": "user", "content": f"कथा विधा: {category}"},
+                {"role": "user", "content": f"कथा विधा: {category}" + (f"\nट्रेन्डिङ विषयबाट प्रेरणा: {topic.strip()}\nत्यस विषयलाई नक्कल नगरी मौलिक, रोचक नेपाली कथा बनाउनुहोस्।" if topic and topic.strip() else "")},
             ],
         },
+        timeout=600,
     )
     try:
         content = response["choices"][0]["message"]["content"]
-        story = json.loads(content)
-    except (KeyError, IndexError, TypeError, json.JSONDecodeError) as error:
+        if isinstance(content, list):
+            content = ''.join(
+                part.get('text', '') for part in content
+                if isinstance(part, dict)
+            )
+        if not isinstance(content, str):
+            raise TypeError('AI response content is not text')
+        content = content.strip()
+        lines = content.splitlines()
+        if lines and lines[0].strip().startswith('```'):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == '```':
+            lines = lines[:-1]
+        content = '\n'.join(lines).strip()
+        start = content.find('{')
+        end = content.rfind('}')
+        if start < 0 or end < start:
+            raise ValueError('No JSON object found in AI response')
+        raw_json = content[start:end + 1]
+        try:
+            story = json.loads(raw_json)
+        except json.JSONDecodeError:
+            repaired_json = re.sub(
+                r'\\(?!["\\/bfnrtu])',
+                r'\\\\',
+                raw_json
+            )
+            story = json.loads(repaired_json)
+    except (KeyError, IndexError, TypeError, ValueError, json.JSONDecodeError) as error:
         raise ProviderError("Story provider returned an invalid chat completion") from error
     if not isinstance(story, dict):
         raise ProviderError("Generated story must be a JSON object")
