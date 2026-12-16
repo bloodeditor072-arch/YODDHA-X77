@@ -267,6 +267,7 @@ def test_cli_defaults_to_automatic_publication(monkeypatch):
     )
     assert cli.main([]) == 0
     assert observed == {"settings": settings, "publish": True}
+    assert settings.dry_run is False
 
 
 def test_upload_retry_without_remote_id_is_blocked(tmp_path):

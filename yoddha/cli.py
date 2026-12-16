@@ -8,16 +8,19 @@ from yoddha.pipeline import run_pipeline
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Produce and optionally publish a Nepali story video.")
+    parser = argparse.ArgumentParser(
+        description="Generate a Nepali story video and automatically publish it to YouTube."
+    )
     modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--dry-run", action="store_true", help="Render a synthetic preview without API calls.")
-    modes.add_argument("--production", action="store_true", help="Generate a real video without publishing it.")
-    modes.add_argument("--publish", action="store_true", help="Publish to configured YouTube and TikTok accounts.")
+    modes.add_argument("--dry-run", action="store_true", help="Render a synthetic preview without API calls or upload.")
+    modes.add_argument("--production", action="store_true", help="Generate a real video without uploading it.")
+    modes.add_argument("--publish", action="store_true", help="Explicitly publish the finished video (also the default behavior).")
     arguments = parser.parse_args(argv)
-    dry_run = not (arguments.production or arguments.publish)
+    dry_run = arguments.dry_run
+    publish = not (arguments.dry_run or arguments.production)
     settings = Settings.from_env(dry_run=dry_run)
     try:
-        result = run_pipeline(settings, publish=arguments.publish)
+        result = run_pipeline(settings, publish=publish)
     except PipelineError as error:
         print(f"yoddha: {error}", file=sys.stderr)
         return 1
