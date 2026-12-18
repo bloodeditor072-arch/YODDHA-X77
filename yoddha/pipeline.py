@@ -680,16 +680,19 @@ def _create_scene_video(description, destination, api_key, index=0):
               "mountain", "mountains", "himalaya", "everest", "glacier", "snow"),
              ["Everest", "Himalaya", "mountain", "glacier"]),
             (("जंगल", "वन", "रुख", "रूख", "forest", "jungle", "trees"),
-             ["Nepal", "forest", "jungle"]),
+             ["Nepal", "forest", "jungle", "wildlife"]),
             (("नदी", "खोला", "झरना", "ताल", "पोखरी",
               "river", "waterfall", "lake", "water"),
              ["Nepal", "river", "waterfall", "lake"]),
-            (("गाउँ", "बस्ती", "खेती", "किसान",
-              "village", "rural", "farm", "farmer"),
-             ["Nepal", "village", "rural"]),
+            (("गाउँ", "बस्ती", "खेती", "किसान", "घर", "हिँड",
+              "village", "rural", "farm", "farmer", "walking",
+              "countryside", "traditional village", "village life"),
+             ["Nepal", "village", "rural", "Nepali", "Nepalese",
+              "countryside", "farmer", "farming", "agriculture",
+              "traditional", "people"]),
             (("मन्दिर", "मंदिर", "गुम्बा", "स्तूप", "स्तुप",
               "temple", "monastery", "stupa"),
-             ["Nepal", "temple", "monastery"]),
+             ["Nepal", "temple", "monastery", "Buddhist"]),
         ]
 
         for nepali_terms, english_terms in archive_categories:
@@ -703,13 +706,15 @@ def _create_scene_video(description, destination, api_key, index=0):
                 for term in archive_terms:
                     safe_term = term.replace('"', "")
                     clauses.append(
-                        f'title:"{safe_term}" OR subject:"{safe_term}"'
+                        f'title:"{safe_term}" OR '
+                        f'subject:"{safe_term}" OR '
+                        f'description:"{safe_term}"'
                     )
 
                 search_params = urllib.parse.urlencode({
                     "q": "mediatype:movies AND (" + " OR ".join(clauses) + ")",
                     "fl[]": ["identifier", "title"],
-                    "rows": 30,
+                    "rows": 100,
                     "page": 1,
                     "output": "json",
                 }, doseq=True)
@@ -723,7 +728,7 @@ def _create_scene_video(description, destination, api_key, index=0):
                 )
 
                 with urllib.request.urlopen(
-                    search_request, timeout=30
+                    search_request, timeout=45
                 ) as response:
                     search_data = json.loads(
                         response.read().decode("utf-8")
@@ -733,8 +738,14 @@ def _create_scene_video(description, destination, api_key, index=0):
                 docs = (
                     search_data.get("response", {}).get("docs", [])
                 )
+                print(
+                    "INTERNET ARCHIVE SEARCH: "
+                    + str(len(docs)) + " records for "
+                    + ", ".join(archive_terms)
+                )
 
-                for doc in docs[:12]:
+                # Inspect more records to avoid missing relevant footage.
+                for doc in docs[:40]:
                     identifier = str(doc.get("identifier", "")).strip()
                     if not identifier or not re.fullmatch(
                         r"[A-Za-z0-9._-]+", identifier
@@ -782,8 +793,16 @@ def _create_scene_video(description, destination, api_key, index=0):
                     description_text = clean(
                         metadata.get("description", "")
                     )
+                    raw_subjects = metadata.get("subject", [])
+                    if isinstance(raw_subjects, list):
+                        subjects_text = " ".join(
+                            clean(item) for item in raw_subjects
+                        )
+                    else:
+                        subjects_text = clean(raw_subjects)
                     searchable_text = (
-                        title + " " + description_text
+                        title + " " + description_text + " "
+                        + subjects_text
                     ).lower()
 
                     score = sum(
