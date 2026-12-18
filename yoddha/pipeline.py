@@ -414,6 +414,90 @@ def _create_scene_video(description, destination, api_key, index=0):
         except Exception:
             chosen = None
 
+    # Prefer real MP4 footage from Pexels when an API key is available.
+    if chosen is None and api_key:
+        try:
+            ignored = {
+                "nepal", "cinematic", "landscape", "scene", "sunrise",
+                "sunset", "beautiful", "view", "footage", "the", "and",
+                "with", "from", "of", "at",
+            }
+            scene_words = [
+                word for word in re.findall(r"[a-z0-9]+", query.lower())
+                if len(word) >= 3 and word not in ignored
+            ]
+            pexels_query = "Nepal " + " ".join(scene_words[:5])
+            if not scene_words:
+                pexels_query = "Nepal mountains landscape"
+
+            pexels_url = (
+
+                "https" + "://" + "api.pexels.com" + "/videos/search?"
+
+                + urllib.parse.urlencode({
+
+                    "query": pexels_query,
+
+                    "per_page": 20,
+
+                    "orientation": "portrait",
+
+                })
+
+            )
+
+            pexels_request = urllib.request.Request(
+                pexels_url,
+                headers={
+                    "Authorization": str(api_key).strip(),
+                    "User-Agent": "YODDHA-X77/1.0",
+                },
+            )
+            with urllib.request.urlopen(pexels_request, timeout=45) as response:
+                pexels_data = json.loads(response.read().decode("utf-8"))
+
+            videos = pexels_data.get("videos", [])
+            for video in videos:
+                files = [
+                    item for item in video.get("video_files", [])
+                    if item.get("file_type") == "video/mp4"
+                    and str(item.get("link", "")).startswith("https://")
+                ]
+                if not files:
+                    continue
+
+                selected_file = max(
+                    files,
+                    key=lambda item: (
+                        item.get("quality") == "hd",
+                        min(int(item.get("width") or 0), 1920)
+                        * min(int(item.get("height") or 0), 1920),
+                    ),
+                )
+                artist = video.get("user", {}).get("name", "Unknown")
+                chosen = {
+                    "url": selected_file["link"],
+                    "title": video.get("url", "Pexels video"),
+                    "license": "Pexels License",
+                    "artist": artist,
+                    "credit": video.get("url", "Pexels"),
+                    "attribution": "Video by " + artist + " on Pexels",
+                }
+                break
+
+            if chosen:
+                print(
+                    "SCENE VIDEO SOURCE: PEXELS | "
+                    + pexels_query
+                )
+            else:
+                print("PEXELS: No MP4 footage returned; trying Commons.")
+        except Exception as pexels_error:
+            print(
+                "PEXELS VIDEO SEARCH FAILED; trying Commons: "
+                + str(pexels_error)
+            )
+
     # Otherwise search Commons and select only title-relevant results.
     if chosen is None:
         search_terms = [
