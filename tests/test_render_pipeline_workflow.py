@@ -92,6 +92,23 @@ def test_render_creates_portrait_video_and_subtitles_with_ffmpeg(tmp_path):
     assert "loudnorm=I=-16" in final_command[final_command.index("-filter_complex") + 1]
 
 
+def test_production_render_rejects_photo_inputs(tmp_path):
+    photo = tmp_path / "scene.jpg"
+    photo.write_bytes(b"photo")
+    voice = tmp_path / "voice.wav"
+    voice.write_bytes(b"audio")
+    output = tmp_path / "video.mp4"
+
+    with pytest.raises(PipelineError, match="photo input is forbidden"):
+        render.render_video(
+            {"narration": "नेपाली कथा।"},
+            [photo],
+            voice,
+            output,
+            require_video_only=True,
+        )
+
+
 def test_video_validation_requires_portrait_video_and_audio(tmp_path):
     video = tmp_path / "video.mp4"
     video.write_bytes(b"x" * 2048)
@@ -390,7 +407,7 @@ def test_production_pipeline_builds_nepali_story_and_persists_history(monkeypatc
     def make_image(description, destination, ffmpeg="ffmpeg", index=0):
         destination.write_bytes(b"image")
 
-    def render(story_data, images, voice, output, *args):
+    def render(story_data, images, voice, output, *args, **kwargs):
         output.write_bytes(b"video")
         return output
 

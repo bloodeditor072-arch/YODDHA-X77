@@ -116,9 +116,40 @@ def render_video(
     ffmpeg: str = "ffmpeg",
     ffprobe: str = "ffprobe",
     runner: Runner = subprocess.run,
+    require_video_only: bool = False,
 ) -> Path:
     if not image_paths or not voice_path.is_file():
         raise PipelineError("Rendering requires at least one scene image and a voice track")
+
+    if require_video_only:
+        allowed_video_suffixes = {".mp4", ".mov", ".m4v", ".webm"}
+        for index, source in enumerate(image_paths, start=1):
+            if source.suffix.lower() not in allowed_video_suffixes:
+                raise PipelineError(
+                    f"Scene {index} is not a video file; photo input is forbidden in production: {source}"
+                )
+
+            probe = _run(
+                [
+                    ffprobe, "-v", "error",
+                    "-select_streams", "v:0",
+                    "-show_entries", "stream=codec_type",
+                    "-of", "json", str(source),
+                ],
+                runner,
+            )
+            try:
+                streams = json.loads(probe.stdout).get("streams", [])
+            except (TypeError, json.JSONDecodeError) as error:
+                raise PipelineError(
+                    f"Scene {index} has invalid video metadata: {source}"
+                ) from error
+
+            if not streams or streams[0].get("codec_type") != "video":
+                raise PipelineError(
+                    f"Scene {index} contains no usable video stream: {source}"
+                )
+
     duration = media_duration(voice_path, ffprobe, runner)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     work_directory = output_path.parent / f".{output_path.stem}-render"

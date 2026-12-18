@@ -913,7 +913,8 @@ def run_pipeline(settings: Settings, publish=False):
     video_path = story_directory / "final.mp4"
     render_video(
         story, video_paths, voice_path, video_path,
-        settings.ffmpeg, settings.ffprobe
+        settings.ffmpeg, settings.ffprobe,
+        require_video_only=True,
     )
     validation = validate_video(
         video_path, settings.ffprobe, ffmpeg=settings.ffmpeg
