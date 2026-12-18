@@ -3,7 +3,7 @@ name: Nepali story video production
 
 on:
   schedule:
-    - cron: "15 2 * * *"
+    - cron: "0 23 * * *"
   workflow_dispatch:
     inputs:
       publish:
@@ -27,7 +27,7 @@ jobs:
     env:
       # Real publishing requires main branch, publishing enabled,
       # and either the daily schedule or explicit manual approve,
-      PUBLISH: ${{ github.ref == 'refs/heads/main' && vars.ENABLE_REAL_PUBLISHING == 'true' && (github.event_name == 'schedule' || inputs.publish) }}
+      PUBLISH: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish) }}
 
     steps:
       - name: Checkout repository
@@ -92,23 +92,17 @@ jobs:
       - name: Produce and publish
         if: env.PUBLISH == 'true'
         env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          OPENAI_BASE_URL: ${{ vars.OPENAI_BASE_URL }}
-          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           TIKTOK_ACCESS_TOKEN: ${{ secrets.TIKTOK_ACCESS_TOKEN }}
           TIKTOK_PRIVACY_LEVEL: ${{ vars.TIKTOK_PRIVACY_LEVEL || 'SELF_ONLY' }}
           YOUTUBE_CLIENT_SECRETS: .credentials/youtube-client-secrets.json
           YOUTUBE_TOKEN: .credentials/youtube-token.json
-          YOUTUBE_PRIVACY_STATUS: ${{ vars.YOUTUBE_PRIVACY_STATUS || 'public' }}
+          YOUTUBE_PRIVACY_STATUS: public
         run: python -m yoddha --publish
 
       - name: Produce real video without publishing
         if: env.PUBLISH != 'true'
         env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          OPENAI_BASE_URL: ${{ vars.OPENAI_BASE_URL }}
-          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
         run: python -m yoddha --production
 

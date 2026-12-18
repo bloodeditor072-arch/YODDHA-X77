@@ -460,8 +460,8 @@ def test_duplicate_story_is_rejected_before_voice_images_or_render(monkeypatch, 
 def test_workflow_has_guarded_daily_production():
     workflow = Path(".github/workflows/production.yml").read_text(encoding="utf-8")
     assert "workflow_dispatch:" in workflow
-    assert 'cron: "15 2 * * *"' in workflow
-    assert "vars.ENABLE_REAL_PUBLISHING == 'true'" in workflow
+    assert 'cron: "0 23 * * *"' in workflow
+    assert "vars.ENABLE_REAL_PUBLISHING" not in workflow
     assert "github.event_name == 'schedule' || inputs.publish" in workflow
     assert "if: env.PUBLISH == 'true'" in workflow
     assert "if: env.PUBLISH != 'true'" in workflow
@@ -469,7 +469,7 @@ def test_workflow_has_guarded_daily_production():
     assert "python -m yoddha --production" in workflow
     assert "secrets.YOUTUBE_CLIENT_SECRETS_JSON" in workflow
     assert "secrets.YOUTUBE_TOKEN_JSON" in workflow
-    assert "secrets.OPENAI_API_KEY" in workflow
+    assert "OPENAI_API_KEY" not in workflow
     assert "secrets.PEXELS_API_KEY" in workflow
     assert "ELEVENLABS_API_KEY" not in workflow
     assert "ELEVENLABS_VOICE_ID" not in workflow
