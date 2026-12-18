@@ -498,19 +498,56 @@ def _create_scene_video(description, destination, api_key, index=0):
                 + str(pexels_error)
             )
 
-    # Otherwise search Commons and select only title-relevant results.
+    # Search Commons using scene-aware English terms, including Nepali scenes.
     if chosen is None:
-        search_terms = [
-            "filetype:video " + query,
-            "filetype:video " + query + " landscape",
+        scene = query.lower()
+
+        categories = [
+            (("हिमाल", "पहाड", "डाँड", "डाड", "लेक", "घुमाउरो"),
+             {"himalaya", "himalayan", "mountain", "mountains", "everest", "rasuwa"}),
+            (("जंगल", "वन", "रुख", "रूख", "हरियो"),
+             {"forest", "jungle", "trees", "woods"}),
+            (("मन्दिर", "मंदिर", "पूजा", "देवता", "स्तूप", "गुम्बा"),
+             {"temple", "monastery", "stupa", "buddhist", "festival"}),
+            (("बाटो", "सडक", "राजमार्ग", "यात्रा"),
+             {"road", "highway", "street", "himalaya", "mountain"}),
+            (("नदी", "खोला", "झरना", "ताल", "पोखरी"),
+             {"river", "waterfall", "lake", "water"}),
+            (("रेल", "ट्रेन", "रेलवे"),
+             {"railway", "train", "janakpur"}),
+            (("गाउँ", "बस्ती", "घर", "खेती"),
+             {"village", "rural", "agriculture", "nepal"}),
+            (("इलाम",), {"himalaya", "himalayan", "mountain", "mountains"}),
+            (("पोखरा",), {"pokhara", "lake", "mountain"}),
+            (("काठमाडौं", "काठमाडौँ"), {"kathmandu", "nepal"}),
+            (("सिन्धुली",), {"sindhuli", "road", "nepal"}),
+            (("जनकपुर",), {"janakpur", "railway", "nepal"}),
+            (("चितवन",), {"chitwan", "wildlife", "forest"}),
+            (("लुम्बिनी",), {"lumbini", "temple", "buddhist"}),
         ]
-        candidates = []
-        seen = set()
+
+        category_terms = set()
+        for nepali_words, english_terms in categories:
+            if any(word in scene for word in nepali_words):
+                category_terms.update(english_terms)
 
         query_words = {
-            w for w in re.findall(r"[a-z0-9]+", query.lower())
+            w for w in re.findall(r"[a-z0-9]+", scene)
             if len(w) >= 4
         }
+
+        search_terms = []
+        for term in sorted(category_terms):
+            search_terms.append("filetype:video " + term)
+
+        if not category_terms:
+            search_terms.extend([
+                "filetype:video Nepal landscape",
+                "filetype:video Nepal",
+            ])
+
+        candidates = []
+        seen = set()
 
         for search_term in search_terms:
             data = get_commons_pages({
@@ -546,30 +583,31 @@ def _create_scene_video(description, destination, api_key, index=0):
                 if not host.endswith("wikimedia.org"):
                     continue
 
-                title_words = set(
-                    re.findall(r"[a-z0-9]+", title.lower())
-                )
-                score = len(query_words & title_words)
+                title_words = set(re.findall(r"[a-z0-9]+", title.lower()))
+                category_score = len(category_terms & title_words)
+                text_score = len(query_words & title_words)
 
-                if score >= min(2, len(query_words)) and query_words:
-                    seen.add(url)
-                    candidates.append((score, {
-                        "url": url,
-                        "title": title,
-                        "license": license_name,
-                        "artist": clean(meta.get("Artist", {}).get("value", "")),
-                        "credit": clean(meta.get("Credit", {}).get("value", "")),
-                        "attribution": clean(
-                            meta.get("Attribution", {}).get("value", "")
-                        ),
-                    }))
+                if category_terms and category_score == 0:
+                    continue
+                if not category_terms and text_score == 0:
+                    continue
 
-            if candidates:
-                break
+                seen.add(url)
+                candidates.append((category_score * 10 + text_score, {
+                    "url": url,
+                    "title": title,
+                    "license": license_name,
+                    "artist": clean(meta.get("Artist", {}).get("value", "")),
+                    "credit": clean(meta.get("Credit", {}).get("value", "")),
+                    "attribution": clean(
+                        meta.get("Attribution", {}).get("value", "")
+                    ),
+                }))
 
         if candidates:
             candidates.sort(key=lambda item: item[0], reverse=True)
             chosen = candidates[index % len(candidates)][1]
+            print("SCENE VIDEO SOURCE: WIKIMEDIA COMMONS | " + chosen["title"])
 
     if chosen is None:
         raise PipelineError(
