@@ -3,6 +3,8 @@ import os
 import random
 import shutil
 import subprocess
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -358,8 +360,62 @@ def _create_scene_video(description, destination, api_key, index=0):
             + "/w/api.php?" + urllib.parse.urlencode(params)
         )
         request = urllib.request.Request(api_url, headers=headers)
-        with urllib.request.urlopen(request, timeout=45) as response:
-            return json.loads(response.read().decode("utf-8"))
+
+        for attempt in range(4):
+            try:
+                with urllib.request.urlopen(request, timeout=45) as response:
+                    data = json.loads(response.read().decode("utf-8"))
+
+                api_error = data.get("error", {})
+                error_code = api_error.get("code", "")
+
+                if error_code == "cirrussearch-too-busy-error":
+                    if attempt == 3:
+                        raise PipelineError(
+                            "Wikimedia Commons search remained busy after retries"
+                        )
+                    delay = min(2 ** (attempt + 1), 30)
+                    print(
+                        f"COMMONS SEARCH BUSY: retrying in {delay}s "
+                        f"(attempt {attempt + 2}/4)"
+                    )
+                    time.sleep(delay)
+                    continue
+
+                if api_error:
+                    raise PipelineError(
+                        "Wikimedia Commons API error: "
+                        + str(error_code)
+                    )
+
+                return data
+
+            except urllib.error.HTTPError as error:
+                if error.code != 429 or attempt == 3:
+                    raise
+                retry_after = error.headers.get("Retry-After", "")
+                try:
+                    delay = float(retry_after)
+                except (TypeError, ValueError):
+                    delay = 2 ** (attempt + 1)
+                delay = min(max(delay, 1.0), 30.0)
+                print(
+                    f"COMMONS RATE LIMIT: retrying in {delay:g}s "
+                    f"(attempt {attempt + 2}/4)"
+                )
+                time.sleep(delay)
+
+            except urllib.error.URLError:
+                if attempt == 3:
+                    raise
+                delay = min(2 ** (attempt + 1), 30)
+                print(
+                    f"COMMONS CONNECTION ISSUE: retrying in {delay}s "
+                    f"(attempt {attempt + 2}/4)"
+                )
+                time.sleep(delay)
+
+        raise PipelineError("Wikimedia Commons retries exhausted")
 
     def clean(value):
         value = re.sub(r"<[^>]+>", " ", str(value or ""))
@@ -537,10 +593,10 @@ def _create_scene_video(description, destination, api_key, index=0):
         }
 
         search_terms = []
-        for term in sorted(category_terms):
-            search_terms.append("filetype:video " + term)
-
-        if not category_terms:
+        if category_terms:
+            combined_terms = " OR ".join(sorted(category_terms))
+            search_terms.append("filetype:video (" + combined_terms + ")")
+        else:
             search_terms.extend([
                 "filetype:video Nepal landscape",
                 "filetype:video Nepal",
