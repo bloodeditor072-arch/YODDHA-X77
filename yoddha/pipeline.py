@@ -321,7 +321,11 @@ def _create_scene_commons_image(description, destination, index=0, ffmpeg="ffmpe
             + "Artist: " + chosen["artist"] + "\n"
             + "Credit: " + chosen["credit"] + "\n"
             + "Attribution: " + chosen["attribution"] + "\n"
-            + "Original URL: " + chosen["url"] + "\n",
+            + "Original URL: " + chosen["url"] + "\n"
+            + (
+                "License URL: https://creativecommons.org/licenses/by/3.0/\n"
+                if chosen["license"] == "CC BY 3.0" else ""
+            ),
             encoding="utf-8",
         )
         return destination
@@ -665,9 +669,221 @@ def _create_scene_video(description, destination, api_key, index=0):
             chosen = candidates[index % len(candidates)][1]
             print("SCENE VIDEO SOURCE: WIKIMEDIA COMMONS | " + chosen["title"])
 
+    # INTERNET ARCHIVE VIDEO FALLBACK: only verified CC BY 3.0 MP4 files.
+    if chosen is None:
+        archive_terms = []
+        scene_lower = query.lower()
+
+        archive_categories = [
+            (("हिमाल", "पहाड", "डाँड", "डाड", "लेक", "सगरमाथा",
+              "एभरेस्ट", "हिमालय", "ग्लेसियर",
+              "mountain", "mountains", "himalaya", "everest", "glacier", "snow"),
+             ["Everest", "Himalaya", "mountain", "glacier"]),
+            (("जंगल", "वन", "रुख", "रूख", "forest", "jungle", "trees"),
+             ["Nepal", "forest", "jungle"]),
+            (("नदी", "खोला", "झरना", "ताल", "पोखरी",
+              "river", "waterfall", "lake", "water"),
+             ["Nepal", "river", "waterfall", "lake"]),
+            (("गाउँ", "बस्ती", "खेती", "किसान",
+              "village", "rural", "farm", "farmer"),
+             ["Nepal", "village", "rural"]),
+            (("मन्दिर", "मंदिर", "गुम्बा", "स्तूप", "स्तुप",
+              "temple", "monastery", "stupa"),
+             ["Nepal", "temple", "monastery"]),
+        ]
+
+        for nepali_terms, english_terms in archive_categories:
+            if any(term in scene_lower for term in nepali_terms):
+                archive_terms = english_terms
+                break
+
+        if archive_terms:
+            try:
+                clauses = []
+                for term in archive_terms:
+                    safe_term = term.replace('"', "")
+                    clauses.append(
+                        f'title:"{safe_term}" OR subject:"{safe_term}"'
+                    )
+
+                search_params = urllib.parse.urlencode({
+                    "q": "mediatype:movies AND (" + " OR ".join(clauses) + ")",
+                    "fl[]": ["identifier", "title"],
+                    "rows": 30,
+                    "page": 1,
+                    "output": "json",
+                }, doseq=True)
+
+                search_url = (
+                    "https://archive.org/advancedsearch.php?"
+                    + search_params
+                )
+                search_request = urllib.request.Request(
+                    search_url, headers=headers
+                )
+
+                with urllib.request.urlopen(
+                    search_request, timeout=30
+                ) as response:
+                    search_data = json.loads(
+                        response.read().decode("utf-8")
+                    )
+
+                archive_candidates = []
+                docs = (
+                    search_data.get("response", {}).get("docs", [])
+                )
+
+                for doc in docs[:12]:
+                    identifier = str(doc.get("identifier", "")).strip()
+                    if not identifier or not re.fullmatch(
+                        r"[A-Za-z0-9._-]+", identifier
+                    ):
+                        continue
+
+                    metadata_url = (
+                        "https://archive.org/metadata/"
+                        + urllib.parse.quote(identifier, safe="")
+                    )
+                    metadata_request = urllib.request.Request(
+                        metadata_url, headers=headers
+                    )
+
+                    try:
+                        with urllib.request.urlopen(
+                            metadata_request, timeout=30
+                        ) as response:
+                            metadata_data = json.loads(
+                                response.read().decode("utf-8")
+                            )
+                    except Exception as metadata_error:
+                        print(
+                            "INTERNET ARCHIVE METADATA SKIPPED: "
+                            + identifier + " | " + str(metadata_error)
+                        )
+                        continue
+
+                    metadata = metadata_data.get("metadata", {})
+                    license_url = str(
+                        metadata.get("licenseurl", "")
+                    ).strip().lower().rstrip("/")
+
+                    # Exact CC BY 3.0 only. Reject NC, ND, unknown,
+                    # and all other licenses.
+                    if license_url != (
+                        "http://creativecommons.org/licenses/by/3.0"
+                    ) and license_url != (
+                        "https://creativecommons.org/licenses/by/3.0"
+                    ):
+                        continue
+
+                    creator = clean(metadata.get("creator", ""))
+                    title = clean(metadata.get("title", ""))
+                    description_text = clean(
+                        metadata.get("description", "")
+                    )
+                    searchable_text = (
+                        title + " " + description_text
+                    ).lower()
+
+                    score = sum(
+                        1 for term in archive_terms
+                        if term.lower() in searchable_text
+                    )
+                    if score == 0 or not creator or not title:
+                        continue
+
+                    mp4_files = []
+                    for archive_file in metadata_data.get("files", []):
+                        filename = str(
+                            archive_file.get("name", "")
+                        )
+                        if not filename.lower().endswith(".mp4"):
+                            continue
+
+                        try:
+                            size = int(archive_file.get("size", 0))
+                            duration = float(
+                                archive_file.get("length", 0)
+                            )
+                        except (TypeError, ValueError):
+                            continue
+
+                        # Keep downloads manageable and require
+                        # a real video duration.
+                        if (
+                            size < 1024 * 1024
+                            or size > 250 * 1024 * 1024
+                            or duration < 8
+                        ):
+                            continue
+
+                        mp4_files.append({
+                            "name": filename,
+                            "size": size,
+                            "duration": duration,
+                        })
+
+                    if not mp4_files:
+                        continue
+
+                    mp4_files.sort(key=lambda item: item["size"])
+                    selected = mp4_files[0]
+                    download_url = (
+                        "https://archive.org/download/"
+                        + urllib.parse.quote(identifier, safe="")
+                        + "/"
+                        + urllib.parse.quote(
+                            selected["name"], safe=""
+                        )
+                    )
+
+                    archive_candidates.append((
+                        score,
+                        selected["size"],
+                        {
+                            "url": download_url,
+                            "title": title,
+                            "license": "CC BY 3.0",
+                            "artist": creator,
+                            "credit": (
+                                creator + " | " + title
+                                + " | https://archive.org/details/"
+                                + identifier
+                            ),
+                            "attribution": (
+                                "Video by " + creator + ": " + title
+                                + " (Internet Archive, CC BY 3.0; https://creativecommons.org/licenses/by/3.0/)"
+                            ),
+                        },
+                    ))
+
+                if archive_candidates:
+                    archive_candidates.sort(
+                        key=lambda item: (-item[0], item[1])
+                    )
+                    chosen = archive_candidates[
+                        index % len(archive_candidates)
+                    ][2]
+                    print(
+                        "SCENE VIDEO SOURCE: INTERNET ARCHIVE | "
+                        + chosen["title"]
+                    )
+                else:
+                    print(
+                        "INTERNET ARCHIVE: No relevant verified "
+                        "CC BY 3.0 MP4 found."
+                    )
+
+            except Exception as archive_error:
+                print(
+                    "INTERNET ARCHIVE SEARCH FAILED: "
+                    + str(archive_error)
+                )
+
     if chosen is None:
         raise PipelineError(
-            "No relevant openly licensed Commons video found for scene: "
+            "No relevant openly licensed video found from Pexels, Commons, or Internet Archive for scene: "
             + query
         )
 
@@ -681,7 +897,7 @@ def _create_scene_video(description, destination, api_key, index=0):
                 shutil.copyfileobj(response, output, 1024 * 1024)
 
         if source.stat().st_size < 1024:
-            raise PipelineError("Downloaded Commons video is empty")
+            raise PipelineError("Downloaded source video is empty")
 
         subprocess.run(
             [
