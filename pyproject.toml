@@ -19,6 +19,10 @@ test = ["pytest>=8,<9"]
 [project.scripts]
 yoddha = "yoddha.cli:main"
 
+[tool.setuptools.packages.find]
+include = ["yoddha*"]
+exclude = ["logs*", "tests*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
