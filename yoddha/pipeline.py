@@ -333,6 +333,18 @@ def _create_scene_commons_image(description, destination, index=0, ffmpeg="ffmpe
         source.unlink(missing_ok=True)
 
 
+def _archive_video_license(license_url):
+    """Return an explicitly supported, attribution-required Archive license."""
+    normalized = str(license_url or "").strip().lower().rstrip("/")
+    supported = {
+        "http://creativecommons.org/licenses/by/3.0": "CC BY 3.0",
+        "https://creativecommons.org/licenses/by/3.0": "CC BY 3.0",
+        "http://creativecommons.org/licenses/by/4.0": "CC BY 4.0",
+        "https://creativecommons.org/licenses/by/4.0": "CC BY 4.0",
+    }
+    return supported.get(normalized)
+
+
 def _create_scene_video(description, destination, api_key, index=0):
     """Download relevant openly licensed footage and convert it to MP4."""
     import re
@@ -779,13 +791,10 @@ def _create_scene_video(description, destination, api_key, index=0):
                         metadata.get("licenseurl", "")
                     ).strip().lower().rstrip("/")
 
-                    # Exact CC BY 3.0 only. Reject NC, ND, unknown,
-                    # and all other licenses.
-                    if license_url != (
-                        "http://creativecommons.org/licenses/by/3.0"
-                    ) and license_url != (
-                        "https://creativecommons.org/licenses/by/3.0"
-                    ):
+                    # Accept attribution-required CC BY 3.0/4.0 only.
+                    # Reject NC, ND, ShareAlike and unknown licenses.
+                    archive_license = _archive_video_license(license_url)
+                    if not archive_license:
                         continue
 
                     creator = clean(metadata.get("creator", ""))
@@ -863,7 +872,7 @@ def _create_scene_video(description, destination, api_key, index=0):
                         {
                             "url": download_url,
                             "title": title,
-                            "license": "CC BY 3.0",
+                            "license": archive_license,
                             "artist": creator,
                             "credit": (
                                 creator + " | " + title
@@ -872,7 +881,8 @@ def _create_scene_video(description, destination, api_key, index=0):
                             ),
                             "attribution": (
                                 "Video by " + creator + ": " + title
-                                + " (Internet Archive, CC BY 3.0; https://creativecommons.org/licenses/by/3.0/)"
+                                + " (Internet Archive, " + archive_license
+                                + "; " + license_url + ")"
                             ),
                         },
                     ))
