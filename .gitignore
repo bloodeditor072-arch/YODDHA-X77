@@ -19,3 +19,15 @@ artifacts/
 *.png
 *.srt
 *.tmp
+
+# Local secrets and backup files
+.env.*
+*.bak
+*.backup
+*.env-backup
+*.url-backup
+
+# Local backup archives and macOS files
+backups/
+.DS_Store
+**/.DS_Store

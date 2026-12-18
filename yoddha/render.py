@@ -129,35 +129,31 @@ def render_video(
         if not image.is_file():
             raise PipelineError(f"Scene image is missing: {image}")
         clip = work_directory / f"scene-{index:03}.mp4"
-        _run(
-            [
-                ffmpeg,
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-y",
-                "-loop",
-                "1",
-                "-framerate",
-                "30",
-                "-t",
-                f"{scene_duration:.3f}",
-                "-i",
-                str(image),
-                "-vf",
-                "scale=1080:1920:force_original_aspect_ratio=increase,"
-                "crop=1080:1920,fps=30,format=yuv420p",
-                "-an",
-                "-c:v",
-                "libx264",
-                "-preset",
-                "veryfast",
-                "-crf",
-                "25",
-                str(clip),
-            ],
-            runner,
-        )
+        is_video = image.suffix.lower() in {".mp4", ".mov", ".m4v", ".webm"}
+
+        command = [
+            ffmpeg, "-hide_banner", "-loglevel", "error", "-y"
+        ]
+
+        if is_video:
+            command += ["-stream_loop", "-1", "-i", str(image)]
+        else:
+            command += [
+                "-loop", "1", "-framerate", "30",
+                "-i", str(image)
+            ]
+
+        command += [
+            "-t", f"{scene_duration:.3f}",
+            "-vf",
+            "scale=1080:1920:force_original_aspect_ratio=increase,"
+            "crop=1080:1920,fps=30,format=yuv420p",
+            "-an", "-c:v", "libx264", "-threads", "2",
+            "-preset", "veryfast", "-crf", "25",
+            str(clip),
+        ]
+
+        _run(command, runner)
         scene_clips.append(clip)
     concat_file = work_directory / "scenes.txt"
     concat_file.write_text(
@@ -227,6 +223,8 @@ def render_video(
             "[a]",
             "-c:v",
             "libx264",
+            "-threads",
+            "2",
             "-preset",
             "veryfast",
             "-crf",

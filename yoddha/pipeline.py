@@ -17,6 +17,7 @@ from yoddha.trending import fetch_trending_topics
 from yoddha.trend_filter import filter_story_topics
 from yoddha.trend_story import generate_trend_story
 from yoddha.story import generate_story as generate_ai_story
+from yoddha.local_story import generate_story as generate_local_story
 from yoddha.edge_voice import synthesize_voice as edge_voice
 from yoddha.youtube import build_youtube_service, content_hash, upload_video as upload_youtube
 
@@ -59,9 +60,9 @@ def _create_dry_run_assets(settings):
     return directory, images, voice
 
 
-def _create_scene_image(description, destination, ffmpeg="ffmpeg", index=0):
+def _create_scene_image(description, destination, ffmpeg="ffmpeg", index=0, api_key=None):
     """Download a real portrait scene photograph from Pexels."""
-    api_key = os.environ.get("PEXELS_API_KEY", "").strip()
+    api_key = (api_key or os.environ.get("PEXELS_API_KEY", "")).strip()
     if not api_key:
         raise PipelineError("PEXELS_API_KEY is required for real scene images")
 
@@ -128,6 +129,202 @@ def _create_scene_image(description, destination, ffmpeg="ffmpeg", index=0):
 
 
 
+
+
+
+def _create_scene_commons_image(description, destination, index=0, ffmpeg="ffmpeg"):
+    """Download a relevant openly licensed still image from Wikimedia Commons."""
+    import re
+    from html import unescape
+    from urllib.parse import urlsplit
+
+    query = str(description).strip()
+    if not query:
+        raise PipelineError("Commons image search query is empty")
+
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+
+    # Reuse previously downloaded, verified openly licensed Commons photos.
+    # This avoids repeated API calls and survives Commons rate limits.
+    cache_root = destination.parent.parent
+    cached = []
+    seen_sources = set()
+
+    for photo in sorted(cache_root.rglob("scene-*.jpg")):
+        if photo.resolve() == destination.resolve():
+            continue
+
+        license_file = photo.with_name(photo.stem + ".license.txt")
+        if not photo.is_file() or photo.stat().st_size < 1024:
+            continue
+        if not license_file.is_file():
+            continue
+
+        license_text = license_file.read_text(encoding="utf-8")
+        license_lower = license_text.lower()
+
+        if (
+            "license: cc by" not in license_lower
+            and "license: cc0" not in license_lower
+            and "license: public domain" not in license_lower
+        ):
+            continue
+        if "non-commercial" in license_lower or "no derivatives" in license_lower:
+            continue
+
+        source_line = next(
+            (line for line in license_text.splitlines()
+             if line.startswith("Source:")),
+            str(photo),
+        )
+        if source_line in seen_sources:
+            continue
+
+        seen_sources.add(source_line)
+        cached.append((photo, license_file, license_text))
+
+    if cached:
+        photo, license_file, license_text = cached[index % len(cached)]
+        shutil.copy2(photo, destination)
+        destination.with_name(destination.stem + ".license.txt").write_text(
+            license_text, encoding="utf-8"
+        )
+        print(
+            f"SCENE {index + 1}: VERIFIED COMMONS CACHE PHOTO "
+            f"({len(cached)} available)"
+        )
+        return destination
+
+    headers = {"User-Agent": "YODDHA-X77/1.0 (Nepali story video project)"}
+
+    def clean(value):
+        value = re.sub(r"<[^>]+>", " ", str(value or ""))
+        return re.sub(r"\s+", " ", unescape(value)).strip()
+
+    def allowed_license(name):
+        low = str(name).lower()
+        if "non-commercial" in low or "noncommercial" in low:
+            return False
+        if "no derivatives" in low or " cc nd" in low or low.endswith("nd"):
+            return False
+        return (
+            "public domain" in low
+            or "cc0" in low
+            or "cc by" in low
+            or "cc-by" in low
+        )
+
+    ascii_terms = [
+        word for word in re.findall(r"[a-z0-9]+", query.lower())
+        if len(word) >= 4
+    ]
+    search_terms = []
+    if ascii_terms:
+        search_terms.append("Nepal " + " ".join(ascii_terms[:5]))
+    search_terms.extend(["Nepal landscape", "Nepal village"])
+
+    candidates = []
+    seen = set()
+
+    for search_term in search_terms:
+        params = urllib.parse.urlencode({
+            "action": "query",
+            "format": "json",
+            "generator": "search",
+            "gsrsearch": search_term,
+            "gsrnamespace": 6,
+            "gsrlimit": 40,
+            "prop": "imageinfo",
+            "iiprop": "url|mime|extmetadata",
+            "iiurlwidth": 1200,
+        })
+        api_url = "https://commons.wikimedia.org/w/api.php?" + params
+        request = urllib.request.Request(api_url, headers=headers)
+
+        with urllib.request.urlopen(request, timeout=45) as response:
+            data = json.loads(response.read().decode("utf-8"))
+
+        for page in data.get("query", {}).get("pages", {}).values():
+            info = (page.get("imageinfo") or [{}])[0]
+            meta = info.get("extmetadata", {})
+            mime = info.get("mime", "")
+            license_name = meta.get("LicenseShortName", {}).get("value", "")
+            url = info.get("thumburl") or info.get("url", "")
+            title = page.get("title", "")
+
+            if (
+                mime not in {"image/jpeg", "image/png", "image/webp"}
+                or not url.startswith("https://")
+                or not allowed_license(license_name)
+                or url in seen
+            ):
+                continue
+
+            host = urlsplit(url).hostname or ""
+            if not (
+                host == "commons.wikimedia.org"
+                or host.endswith(".wikimedia.org")
+            ):
+                continue
+
+            title_words = set(re.findall(r"[a-z0-9]+", title.lower()))
+            score = len(set(ascii_terms) & title_words)
+            candidates.append((score, {
+                "url": url,
+                "title": title,
+                "license": license_name,
+                "artist": clean(meta.get("Artist", {}).get("value", "")),
+                "credit": clean(meta.get("Credit", {}).get("value", "")),
+                "attribution": clean(meta.get("Attribution", {}).get("value", "")),
+            }))
+            seen.add(url)
+
+        if candidates:
+            break
+
+    if not candidates:
+        raise PipelineError("No openly licensed Commons photograph found for: " + query)
+
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    chosen = candidates[index % len(candidates)][1]
+
+    source = destination.with_name(destination.stem + ".commons-source")
+    try:
+        request = urllib.request.Request(chosen["url"], headers=headers)
+        with urllib.request.urlopen(request, timeout=90) as response:
+            with source.open("wb") as output:
+                shutil.copyfileobj(response, output, 1024 * 1024)
+
+        if source.stat().st_size < 1024:
+            raise PipelineError("Commons photograph download is empty")
+
+        subprocess.run(
+            [
+                ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+                "-i", str(source),
+                "-vf", "scale=540:960:force_original_aspect_ratio=increase,crop=540:960",
+                "-frames:v", "1",
+                str(destination),
+            ],
+            check=True, capture_output=True, text=True, timeout=120,
+        )
+
+        if not destination.is_file() or destination.stat().st_size < 1024:
+            raise PipelineError("Commons photograph conversion failed")
+
+        destination.with_name(destination.stem + ".license.txt").write_text(
+            "Source: " + chosen["title"] + "\n"
+            + "License: " + chosen["license"] + "\n"
+            + "Artist: " + chosen["artist"] + "\n"
+            + "Credit: " + chosen["credit"] + "\n"
+            + "Attribution: " + chosen["attribution"] + "\n"
+            + "Original URL: " + chosen["url"] + "\n",
+            encoding="utf-8",
+        )
+        return destination
+    finally:
+        source.unlink(missing_ok=True)
 
 
 def _create_scene_video(description, destination, api_key, index=0):
@@ -485,7 +682,15 @@ def run_pipeline(settings: Settings, publish=False):
     if publish:
         _require_publish_credentials(settings)
 
-    topics = fetch_trending_topics(30)
+    try:
+        topics = fetch_trending_topics(30)
+    except Exception as error:
+        print(
+            f"TREND SOURCE FAILED; CONTINUING OFFLINE: "
+            f"{type(error).__name__}: {error}"
+        )
+        topics = []
+
     matches = filter_story_topics(topics)
     selected = random.choice(matches) if matches else None
 
@@ -499,16 +704,47 @@ def run_pipeline(settings: Settings, publish=False):
             ))
         )
         story_topic = selected["title"] if selected else None
-        story = _generate_long_ai_story(
-            settings, story_style, story_topic
-        )
-    elif selected:
-        story = generate_trend_story(
-            selected["title"],
-            selected["story_style"]
-        )
+
+        try:
+            story = _generate_long_ai_story(
+                settings, story_style, story_topic
+            )
+            print("STORY SOURCE: AI")
+        except Exception as error:
+            print(
+                f"AI STORY FAILED; USING LOCAL NEPALI FALLBACK: "
+                f"{type(error).__name__}: {error}"
+            )
+            fallback_categories = {
+                "comedy": "नैतिक कथा",
+                "emotional": "लोककथा",
+                "horror": "रहस्य कथा",
+                "ai_animals": "लोककथा",
+                "love_family": "लोककथा",
+                "moral": "नैतिक कथा",
+            }
+            story = generate_local_story(
+                fallback_categories.get(story_style, "नैतिक कथा")
+            )
+            print("STORY SOURCE: LOCAL FALLBACK")
+
     else:
-        story = generate_trend_story()
+        fallback_categories = {
+            "comedy": "नैतिक कथा",
+            "emotional": "लोककथा",
+            "horror": "रहस्य कथा",
+            "ai_animals": "लोककथा",
+            "love_family": "लोककथा",
+            "moral": "नैतिक कथा",
+        }
+        fallback_style = selected["story_style"] if selected else "moral"
+        fallback_category = fallback_categories.get(
+            fallback_style, "नैतिक कथा"
+        )
+        story = generate_local_story(fallback_category)
+        if selected:
+            story["trend_inspiration"] = selected["title"]
+        print("STORY SOURCE: LOCAL OFFLINE FALLBACK")
 
     fingerprint = story_fingerprint(story["narration"])
     if store.has_story_fingerprint(fingerprint):
@@ -528,14 +764,45 @@ def run_pipeline(settings: Settings, publish=False):
 
     video_paths = []
     for index, scene in enumerate(story["scenes"]):
+        description = scene.get("description", "Nepali story scene")
         video_path_scene = story_directory / f"scene-{index + 1:03}.mp4"
-        _create_scene_video(
-            scene.get("description", "Nepali story scene"),
-            video_path_scene,
-            settings.pexels_api_key,
-            index,
-        )
-        video_paths.append(video_path_scene)
+        try:
+            _create_scene_video(
+                description,
+                video_path_scene,
+                settings.pexels_api_key,
+                index,
+            )
+            video_paths.append(video_path_scene)
+            print(f"SCENE {index + 1}: OPEN-LICENSE VIDEO")
+        except Exception as video_error:
+            print(
+                f"SCENE {index + 1}: VIDEO UNAVAILABLE; "
+                f"USING PEXELS PHOTO FALLBACK: {video_error}"
+            )
+            image_path_scene = story_directory / f"scene-{index + 1:03}.jpg"
+            try:
+                _create_scene_image(
+                    description,
+                    image_path_scene,
+                    settings.ffmpeg,
+                    index,
+                    settings.pexels_api_key,
+                )
+                print(f"SCENE {index + 1}: PEXELS PHOTO FALLBACK READY")
+            except Exception as pexels_error:
+                print(
+                    f"SCENE {index + 1}: PEXELS PHOTO FAILED; "
+                    f"TRYING WIKIMEDIA COMMONS: {pexels_error}"
+                )
+                _create_scene_commons_image(
+                    description,
+                    image_path_scene,
+                    index,
+                    settings.ffmpeg,
+                )
+                print(f"SCENE {index + 1}: COMMONS PHOTO FALLBACK READY")
+            video_paths.append(image_path_scene)
 
     video_path = story_directory / "final.mp4"
     render_video(

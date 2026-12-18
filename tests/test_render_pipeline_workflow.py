@@ -381,7 +381,7 @@ def test_production_pipeline_builds_nepali_story_and_persists_history(monkeypatc
         "scenes": [{"description": "नेपालको गाउँ"}],
     }
     monkeypatch.setattr(pipeline, "fetch_trending_topics", lambda limit: [])
-    monkeypatch.setattr(pipeline, "generate_trend_story", lambda *args: story)
+    monkeypatch.setattr(pipeline, "generate_local_story", lambda *args: story)
     monkeypatch.setattr(
         pipeline, "edge_voice",
         lambda text, destination: destination.write_bytes(b"voice"),
@@ -445,7 +445,7 @@ def test_duplicate_story_is_rejected_before_voice_images_or_render(monkeypatch, 
         "scenes": [{"description": "नेपालको गाउँ"}],
     }
     monkeypatch.setattr(pipeline, "fetch_trending_topics", lambda limit: [])
-    monkeypatch.setattr(pipeline, "generate_trend_story", lambda *args: story)
+    monkeypatch.setattr(pipeline, "generate_local_story", lambda *args: story)
     monkeypatch.setattr(
         pipeline, "edge_voice",
         lambda *args: pytest.fail("duplicate story must not reach voice generation"),
@@ -466,7 +466,7 @@ def test_workflow_has_guarded_daily_production():
     assert "if: env.PUBLISH == 'true'" in workflow
     assert "if: env.PUBLISH != 'true'" in workflow
     assert "python -m yoddha --publish" in workflow
-    assert "python -m yoddha --dry-run" in workflow
+    assert "python -m yoddha --production" in workflow
     assert "secrets.YOUTUBE_CLIENT_SECRETS_JSON" in workflow
     assert "secrets.YOUTUBE_TOKEN_JSON" in workflow
     assert "secrets.OPENAI_API_KEY" in workflow

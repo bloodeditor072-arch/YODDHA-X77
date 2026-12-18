@@ -8,7 +8,7 @@ from typing import Any, Callable
 from yoddha.errors import PipelineError
 
 
-YOUTUBE_SCOPE = ["https://www.googleapis.com/auth/youtube.upload"]
+YOUTUBE_SCOPE = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"]
 
 
 def _write_private_token(token_path: Path, token_json: str) -> None:
