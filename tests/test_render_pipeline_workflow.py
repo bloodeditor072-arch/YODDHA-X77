@@ -394,7 +394,7 @@ def test_production_pipeline_builds_nepali_story_and_persists_history(monkeypatc
         output.write_bytes(b"video")
         return output
 
-    monkeypatch.setattr(pipeline, "_create_scene_video", lambda description, destination, api_key, index=0: destination.write_bytes(b"fake mp4 video"))
+    monkeypatch.setattr(pipeline, "_create_scene_video", lambda description, destination, api_key, index=0: destination.write_bytes(b"fake mp4 video" * 100))
     monkeypatch.setattr(pipeline, "render_video", render)
     monkeypatch.setattr(pipeline, "validate_video", lambda *args, **kwargs: {"duration": 30})
 
@@ -403,7 +403,7 @@ def test_production_pipeline_builds_nepali_story_and_persists_history(monkeypatc
     assert result["published"] is False
     assert (tmp_path / "state/history.json").is_file()
     assert (tmp_path / "output/story-one/story.json").is_file()
-    assert (tmp_path / "output/story-one/scene-001.mp4").read_bytes() == b"fake mp4 video"
+    assert (tmp_path / "output/story-one/scene-001.mp4").read_bytes() == b"fake mp4 video" * 100
     assert pipeline.StateStore(settings.state_directory).history()[0]["fingerprint"]
 
 

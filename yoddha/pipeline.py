@@ -773,36 +773,20 @@ def run_pipeline(settings: Settings, publish=False):
                 settings.pexels_api_key,
                 index,
             )
-            video_paths.append(video_path_scene)
-            print(f"SCENE {index + 1}: OPEN-LICENSE VIDEO")
         except Exception as video_error:
-            print(
-                f"SCENE {index + 1}: VIDEO UNAVAILABLE; "
-                f"USING PEXELS PHOTO FALLBACK: {video_error}"
+            raise PipelineError(
+                f"Scene {index + 1} has no usable moving video. "
+                f"Photo fallback is disabled; publishing stopped: {video_error}"
+            ) from video_error
+
+        if not video_path_scene.is_file() or video_path_scene.stat().st_size < 1024:
+            raise PipelineError(
+                f"Scene {index + 1} MP4 is missing or invalid; publishing stopped"
             )
-            image_path_scene = story_directory / f"scene-{index + 1:03}.jpg"
-            try:
-                _create_scene_image(
-                    description,
-                    image_path_scene,
-                    settings.ffmpeg,
-                    index,
-                    settings.pexels_api_key,
-                )
-                print(f"SCENE {index + 1}: PEXELS PHOTO FALLBACK READY")
-            except Exception as pexels_error:
-                print(
-                    f"SCENE {index + 1}: PEXELS PHOTO FAILED; "
-                    f"TRYING WIKIMEDIA COMMONS: {pexels_error}"
-                )
-                _create_scene_commons_image(
-                    description,
-                    image_path_scene,
-                    index,
-                    settings.ffmpeg,
-                )
-                print(f"SCENE {index + 1}: COMMONS PHOTO FALLBACK READY")
-            video_paths.append(image_path_scene)
+
+        video_paths.append(video_path_scene)
+        print(f"SCENE {index + 1}: VERIFIED MOVING VIDEO")
+
 
     video_path = story_directory / "final.mp4"
     render_video(
