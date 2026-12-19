@@ -570,123 +570,129 @@ def _create_scene_video(description, destination, api_key, index=0):
                 + str(pexels_error)
             )
 
-    # Search Commons using scene-aware English terms, including Nepali scenes.
-    if chosen is None:
-        scene = query.lower()
+    # Commons outages must not block the independent Archive fallback.
+    try:
+        # Search Commons using scene-aware English terms, including Nepali scenes.
+        if chosen is None:
+            scene = query.lower()
 
-        categories = [
-            (("हिमाल", "पहाड", "डाँड", "डाड", "लेक", "घुमाउरो"),
-             {"himalaya", "himalayan", "mountain", "mountains", "everest", "rasuwa"}),
-            (("जंगल", "वन", "रुख", "रूख", "हरियो"),
-             {"forest", "jungle", "trees", "woods"}),
-            (("मन्दिर", "मंदिर", "पूजा", "देवता", "स्तूप", "गुम्बा"),
-             {"temple", "monastery", "stupa", "buddhist", "festival"}),
-            (("बाटो", "सडक", "राजमार्ग", "यात्रा"),
-             {"road", "highway", "street", "himalaya", "mountain"}),
-            (("नदी", "खोला", "झरना", "ताल", "पोखरी"),
-             {"river", "waterfall", "lake", "water"}),
-            (("रेल", "ट्रेन", "रेलवे"),
-             {"railway", "train", "janakpur"}),
-            (("community", "together", "helping", "help",
-              "volunteer", "working together", "each other"),
-             {"community", "people", "volunteer", "helping",
-              "village", "nepal", "humanitarian"}),
-            (("गाउँ", "बस्ती", "घर", "खेती", "village", "rural",
-              "walking", "farmer", "farming", "traditional village",
-              "village life", "countryside"),
-             {"village", "rural", "agriculture", "nepal",
-              "farmer", "farming", "countryside"}),
-            (("इलाम",), {"himalaya", "himalayan", "mountain", "mountains"}),
-            (("पोखरा",), {"pokhara", "lake", "mountain"}),
-            (("काठमाडौं", "काठमाडौँ"), {"kathmandu", "nepal"}),
-            (("सिन्धुली",), {"sindhuli", "road", "nepal"}),
-            (("जनकपुर",), {"janakpur", "railway", "nepal"}),
-            (("चितवन",), {"chitwan", "wildlife", "forest"}),
-            (("लुम्बिनी",), {"lumbini", "temple", "buddhist"}),
-        ]
+            categories = [
+                (("हिमाल", "पहाड", "डाँड", "डाड", "लेक", "घुमाउरो"),
+                 {"himalaya", "himalayan", "mountain", "mountains", "everest", "rasuwa"}),
+                (("जंगल", "वन", "रुख", "रूख", "हरियो"),
+                 {"forest", "jungle", "trees", "woods"}),
+                (("मन्दिर", "मंदिर", "पूजा", "देवता", "स्तूप", "गुम्बा"),
+                 {"temple", "monastery", "stupa", "buddhist", "festival"}),
+                (("बाटो", "सडक", "राजमार्ग", "यात्रा"),
+                 {"road", "highway", "street", "himalaya", "mountain"}),
+                (("नदी", "खोला", "झरना", "ताल", "पोखरी"),
+                 {"river", "waterfall", "lake", "water"}),
+                (("रेल", "ट्रेन", "रेलवे"),
+                 {"railway", "train", "janakpur"}),
+                (("community", "together", "helping", "help",
+                  "volunteer", "working together", "each other"),
+                 {"community", "people", "volunteer", "helping",
+                  "village", "nepal", "humanitarian"}),
+                (("गाउँ", "बस्ती", "घर", "खेती", "village", "rural",
+                  "walking", "farmer", "farming", "traditional village",
+                  "village life", "countryside"),
+                 {"village", "rural", "agriculture", "nepal",
+                  "farmer", "farming", "countryside"}),
+                (("इलाम",), {"himalaya", "himalayan", "mountain", "mountains"}),
+                (("पोखरा",), {"pokhara", "lake", "mountain"}),
+                (("काठमाडौं", "काठमाडौँ"), {"kathmandu", "nepal"}),
+                (("सिन्धुली",), {"sindhuli", "road", "nepal"}),
+                (("जनकपुर",), {"janakpur", "railway", "nepal"}),
+                (("चितवन",), {"chitwan", "wildlife", "forest"}),
+                (("लुम्बिनी",), {"lumbini", "temple", "buddhist"}),
+            ]
 
-        category_terms = set()
-        for nepali_words, english_terms in categories:
-            if any(word in scene for word in nepali_words):
-                category_terms.update(english_terms)
+            category_terms = set()
+            for nepali_words, english_terms in categories:
+                if any(word in scene for word in nepali_words):
+                    category_terms.update(english_terms)
 
-        query_words = {
-            w for w in re.findall(r"[a-z0-9]+", scene)
-            if len(w) >= 4
-        }
+            query_words = {
+                w for w in re.findall(r"[a-z0-9]+", scene)
+                if len(w) >= 4
+            }
 
-        search_terms = []
-        if category_terms:
-            combined_terms = " OR ".join(sorted(category_terms))
-            search_terms.append("filetype:video (" + combined_terms + ")")
-        else:
-            search_terms.extend([
-                "filetype:video Nepal landscape",
-                "filetype:video Nepal",
-            ])
+            search_terms = []
+            if category_terms:
+                combined_terms = " OR ".join(sorted(category_terms))
+                search_terms.append("filetype:video (" + combined_terms + ")")
+            else:
+                search_terms.extend([
+                    "filetype:video Nepal landscape",
+                    "filetype:video Nepal",
+                ])
 
-        candidates = []
-        seen = set()
+            candidates = []
+            seen = set()
 
-        for search_term in search_terms:
-            data = get_commons_pages({
-                "action": "query",
-                "format": "json",
-                "generator": "search",
-                "gsrsearch": search_term,
-                "gsrnamespace": 6,
-                "gsrlimit": 40,
-                "prop": "imageinfo",
-                "iiprop": "url|mime|extmetadata",
-            })
+            for search_term in search_terms:
+                data = get_commons_pages({
+                    "action": "query",
+                    "format": "json",
+                    "generator": "search",
+                    "gsrsearch": search_term,
+                    "gsrnamespace": 6,
+                    "gsrlimit": 40,
+                    "prop": "imageinfo",
+                    "iiprop": "url|mime|extmetadata",
+                })
 
-            for page in data.get("query", {}).get("pages", {}).values():
-                info = (page.get("imageinfo") or [{}])[0]
-                meta = info.get("extmetadata", {})
-                url = info.get("url", "")
-                mime = info.get("mime", "")
-                license_name = meta.get(
-                    "LicenseShortName", {}
-                ).get("value", "")
-                title = page.get("title", "")
+                for page in data.get("query", {}).get("pages", {}).values():
+                    info = (page.get("imageinfo") or [{}])[0]
+                    meta = info.get("extmetadata", {})
+                    url = info.get("url", "")
+                    mime = info.get("mime", "")
+                    license_name = meta.get(
+                        "LicenseShortName", {}
+                    ).get("value", "")
+                    title = page.get("title", "")
 
-                if (
-                    not url.startswith("https://")
-                    or not (mime.startswith("video/") or mime == "application/ogg")
-                    or not allowed_license(license_name)
-                    or url in seen
-                ):
-                    continue
+                    if (
+                        not url.startswith("https://")
+                        or not (mime.startswith("video/") or mime == "application/ogg")
+                        or not allowed_license(license_name)
+                        or url in seen
+                    ):
+                        continue
 
-                host = urlsplit(url).hostname or ""
-                if not host.endswith("wikimedia.org"):
-                    continue
+                    host = urlsplit(url).hostname or ""
+                    if not host.endswith("wikimedia.org"):
+                        continue
 
-                title_words = set(re.findall(r"[a-z0-9]+", title.lower()))
-                category_score = len(category_terms & title_words)
-                text_score = len(query_words & title_words)
+                    title_words = set(re.findall(r"[a-z0-9]+", title.lower()))
+                    category_score = len(category_terms & title_words)
+                    text_score = len(query_words & title_words)
 
-                if category_terms and category_score == 0:
-                    continue
-                if not category_terms and text_score == 0:
-                    continue
+                    if category_terms and category_score == 0:
+                        continue
+                    if not category_terms and text_score == 0:
+                        continue
 
-                seen.add(url)
-                candidates.append((category_score * 10 + text_score, {
-                    "url": url,
-                    "title": title,
-                    "license": license_name,
-                    "artist": clean(meta.get("Artist", {}).get("value", "")),
-                    "credit": clean(meta.get("Credit", {}).get("value", "")),
-                    "attribution": clean(
-                        meta.get("Attribution", {}).get("value", "")
-                    ),
-                }))
+                    seen.add(url)
+                    candidates.append((category_score * 10 + text_score, {
+                        "url": url,
+                        "title": title,
+                        "license": license_name,
+                        "artist": clean(meta.get("Artist", {}).get("value", "")),
+                        "credit": clean(meta.get("Credit", {}).get("value", "")),
+                        "attribution": clean(
+                            meta.get("Attribution", {}).get("value", "")
+                        ),
+                    }))
 
-        if candidates:
-            candidates.sort(key=lambda item: item[0], reverse=True)
-            chosen = candidates[index % len(candidates)][1]
-            print("SCENE VIDEO SOURCE: WIKIMEDIA COMMONS | " + chosen["title"])
+            if candidates:
+                candidates.sort(key=lambda item: item[0], reverse=True)
+                chosen = candidates[index % len(candidates)][1]
+                print("SCENE VIDEO SOURCE: WIKIMEDIA COMMONS | " + chosen["title"])
+
+    except Exception as commons_error:
+        print("WIKIMEDIA COMMONS UNAVAILABLE; TRYING INTERNET ARCHIVE: " + str(commons_error))
+        chosen = None
 
     # INTERNET ARCHIVE VIDEO FALLBACK: only verified CC BY 3.0 MP4 files.
     if chosen is None:
@@ -718,6 +724,13 @@ def _create_scene_video(description, destination, api_key, index=0):
             if any(term in scene_lower for term in nepali_terms):
                 archive_terms = english_terms
                 break
+
+        # Broad fallback for scenes without a matching category.
+        if not archive_terms:
+            archive_terms = [
+                "people", "family", "daily life", "street",
+                "village", "documentary", "Nepal",
+            ]
 
         if archive_terms:
             try:
