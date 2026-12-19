@@ -7,5 +7,14 @@
       "upload_status": "processed",
       "processing_status": "succeeded"
     }
+  },
+  "097e19c47cdac15915a371e48b132576a3b9a9116107ff99b8c55eae990329ae": {
+    "youtube": {
+      "video_id": "Io-MIWPIh0U",
+      "status": "uploaded",
+      "privacy_status": "public",
+      "upload_status": "processed",
+      "processing_status": "succeeded"
+    }
   }
 }
