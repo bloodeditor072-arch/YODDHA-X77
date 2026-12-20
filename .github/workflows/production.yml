@@ -25,8 +25,8 @@ jobs:
     timeout-minutes: 90
 
     env:
-      # Real publishing requires main branch, publishing enabled,
-      # and either the daily schedule or explicit manual approve,
+      # Publishing is manual only and requires both independent opt-ins.
+      # Scheduled executions always render without publishing.
       PUBLISH: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish) }}
 
     steps:

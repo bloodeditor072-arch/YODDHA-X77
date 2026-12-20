@@ -186,6 +186,18 @@ def upload_video(
         time.sleep(poll_interval)
 
 
+def upload_thumbnail(service: Any, video_id: str, thumbnail_path: Path) -> None:
+    """Set a custom thumbnail on an already uploaded video."""
+    if not video_id or not thumbnail_path.is_file():
+        raise PipelineError("YouTube thumbnail upload requires a video ID and an image file")
+    try:
+        from googleapiclient.http import MediaFileUpload
+    except ImportError as error:
+        raise PipelineError("Install google-api-python-client to upload to YouTube") from error
+    media = MediaFileUpload(str(thumbnail_path), mimetype="image/png", resumable=False)
+    _request_with_retries(service.thumbnails().set(videoId=video_id, media_body=media))
+
+
 def content_hash(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as file:

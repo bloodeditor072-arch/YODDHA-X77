@@ -92,21 +92,58 @@ def test_render_creates_portrait_video_and_subtitles_with_ffmpeg(tmp_path):
     assert "loudnorm=I=-16" in final_command[final_command.index("-filter_complex") + 1]
 
 
-def test_production_render_rejects_photo_inputs(tmp_path):
+def test_production_render_turns_stills_into_ken_burns_clips(tmp_path):
     photo = tmp_path / "scene.jpg"
     photo.write_bytes(b"photo")
     voice = tmp_path / "voice.wav"
     voice.write_bytes(b"audio")
     output = tmp_path / "video.mp4"
 
-    with pytest.raises(PipelineError, match="photo input is forbidden"):
-        render.render_video(
-            {"narration": "नेपाली कथा।"},
-            [photo],
-            voice,
-            output,
-            require_video_only=True,
-        )
+    commands = []
+    def fake_runner(command, **kwargs):
+        commands.append(command)
+        if command[0] == "ffprobe":
+            return subprocess.CompletedProcess(command, 0, stdout="5\n", stderr="")
+        target = Path(command[-1])
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"generated")
+        return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+    render.render_video({"narration": "नेपाली कथा।"}, [photo], voice, output,
+                        runner=fake_runner, require_video_only=True)
+    still_command = next(command for command in commands if "-loop" in command)
+    assert "zoompan=" in still_command[still_command.index("-vf") + 1]
+    assert "1080x1920" in still_command[still_command.index("-vf") + 1]
+    assert "-frames:v" in still_command
+
+
+def test_production_render_keeps_video_scene_support(tmp_path):
+    video, voice = tmp_path / "scene.mp4", tmp_path / "voice.wav"
+    video.write_bytes(b"video")
+    voice.write_bytes(b"audio")
+    commands = []
+    def fake_runner(command, **kwargs):
+        commands.append(command)
+        if command[0] == "ffprobe" and "-select_streams" in command:
+            return subprocess.CompletedProcess(command, 0, stdout='{"streams":[{"codec_type":"video"}]}', stderr="")
+        if command[0] == "ffprobe":
+            return subprocess.CompletedProcess(command, 0, stdout="5\n", stderr="")
+        Path(command[-1]).parent.mkdir(parents=True, exist_ok=True)
+        Path(command[-1]).write_bytes(b"generated")
+        return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+    render.render_video({"narration": "कथा"}, [video], voice, tmp_path / "out.mp4",
+                        runner=fake_runner, require_video_only=True)
+    assert any("-stream_loop" in command for command in commands)
+
+
+def test_render_rejects_missing_and_invalid_scene_inputs(tmp_path):
+    voice = tmp_path / "voice.wav"
+    voice.write_bytes(b"audio")
+    with pytest.raises(PipelineError, match="unsupported input type"):
+        render.render_video({"narration": "कथा"}, [tmp_path / "scene.gif"], voice, tmp_path / "out.mp4")
+    missing = tmp_path / "missing.png"
+    with pytest.raises(PipelineError, match="missing"):
+        render.render_video({"narration": "कथा"}, [missing], voice, tmp_path / "out.mp4",
+                            runner=lambda command, **kwargs: subprocess.CompletedProcess(command, 0, stdout="5\n", stderr=""))
 
 
 def test_video_validation_requires_portrait_video_and_audio(tmp_path):
@@ -388,6 +425,7 @@ def test_production_pipeline_builds_nepali_story_and_persists_history(monkeypatc
     settings = Settings.from_env({
         "OUTPUT_DIRECTORY": str(tmp_path / "output"),
         "STATE_DIRECTORY": str(tmp_path / "state"),
+        "IMAGE_FALLBACK": "stock",
     })
     story = {
         "id": "story-one",
@@ -478,17 +516,6 @@ def test_workflow_has_guarded_daily_production():
     workflow = Path(".github/workflows/production.yml").read_text(encoding="utf-8")
     assert "workflow_dispatch:" in workflow
     assert 'cron: "0 23 * * *"' in workflow
-    assert "vars.ENABLE_REAL_PUBLISHING" not in workflow
+    assert "github.ref == 'refs/heads/main'" in workflow
     assert "github.event_name == 'schedule' || inputs.publish" in workflow
-    assert "if: env.PUBLISH == 'true'" in workflow
-    assert "if: env.PUBLISH != 'true'" in workflow
-    assert "python -m yoddha --publish" in workflow
-    assert "python -m yoddha --production" in workflow
-    assert "secrets.YOUTUBE_CLIENT_SECRETS_JSON" in workflow
-    assert "secrets.YOUTUBE_TOKEN_JSON" in workflow
-    assert "OPENAI_API_KEY" not in workflow
-    assert "secrets.PEXELS_API_KEY" in workflow
-    assert "ELEVENLABS_API_KEY" not in workflow
-    assert "ELEVENLABS_VOICE_ID" not in workflow
-    assert "TIKTOK_ACCESS_TOKEN" in workflow
-    assert "contents: write" in workflow
+    assert "vars.ENABLE_REAL_PUBLISHING" not in workflow

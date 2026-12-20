@@ -19,6 +19,9 @@ class Settings:
     openai_api_key: str = field(repr=False)
     openai_model: str
     pexels_api_key: str = field(repr=False)
+    image_provider: str
+    image_api_url: str
+    image_fallback: str
     youtube_client_secrets: Path
     youtube_token: Path
     tiktok_access_token: str = field(repr=False)
@@ -66,6 +69,9 @@ class Settings:
             openai_api_key=values.get("OPENAI_API_KEY", ""),
             openai_model=values.get("OPENAI_MODEL") or "gpt-4o-mini",
             pexels_api_key=values.get("PEXELS_API_KEY", ""),
+            image_provider=values.get("IMAGE_PROVIDER", "none").strip().lower(),
+            image_api_url=values.get("IMAGE_API_URL", "http://127.0.0.1:7860").strip(),
+            image_fallback=values.get("IMAGE_FALLBACK", "none").strip().lower(),
             youtube_client_secrets=Path(values.get("YOUTUBE_CLIENT_SECRETS", ".credentials/client_secrets.json")),
             youtube_token=Path(values.get("YOUTUBE_TOKEN", ".credentials/youtube-token.json")),
             tiktok_access_token=values.get("TIKTOK_ACCESS_TOKEN", ""),

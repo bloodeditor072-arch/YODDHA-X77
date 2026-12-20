@@ -58,50 +58,44 @@ def test_corrupt_state_fails_explicitly(tmp_path):
         StateStore(tmp_path).history()
 
 
+def valid_online_story(scene_count=12):
+    traits = {
+        "species": "red panda", "name": "Mitra", "face": "round face",
+        "fur_colors": "rust red fur", "body_shape": "small sturdy body",
+        "clothes": "blue jacket", "accessories": "silver scarf",
+    }
+    scene = ("Mitra the red panda has a round face, rust red fur, small sturdy body, blue jacket and silver scarf, "
+             "leading the rescue through a forest beside a river; wide camera framing captures the action in warm natural lighting.")
+    return {"title": "मित्राको यात्रा", "narration": "कथा " * 975, "animal": "red panda",
+            "character": traits, "scenes": [{"description": scene} for _ in range(scene_count)]}
+
+
+def patch_story_responses(monkeypatch, values, bodies=None):
+    calls = []
+    iterator = iter(values)
+    def request(*args, **kwargs):
+        calls.append(kwargs["body"])
+        value = next(iterator)
+        return {"choices": [{"message": {"content": json.dumps(value, ensure_ascii=False)}}]}
+    monkeypatch.setattr("yoddha.story.random.choice", lambda options: "red panda")
+    monkeypatch.setattr("yoddha.story.request_json", request)
+    return calls
+
+
 def test_story_generation_validates_provider_shape(monkeypatch):
-    monkeypatch.setattr(
-        "yoddha.story.request_json",
-        lambda *args, **kwargs: {
-            "choices": [
-                {
-                    "message": {
-                        "content": json.dumps(
-                            {
-                                "title": "दया",
-                                "narration": "नेपाली कथा।",
-                                "scenes": [{"description": "sunrise over hills"}],
-                            }
-                        )
-                    }
-                }
-            ]
-        },
-    )
+    patch_story_responses(monkeypatch, [valid_online_story()])
     story = generate_story("https://example.test/v1", "secret", "model", "लोककथा")
-    assert story["title"] == "दया"
+    assert story["title"] == "मित्राको यात्रा"
     assert story["category"] == "लोककथा"
-    assert story["scenes"] == [{"description": "sunrise over hills"}]
+    assert len(story["scenes"]) == 12
+    assert all("Mitra" in scene["description"] and "rust red fur" in scene["description"] for scene in story["scenes"])
+    assert all(len(scene["description"].split()) >= 18 and "camera" in scene["description"] and "lighting" in scene["description"] for scene in story["scenes"])
 
 
 def test_story_generation_uses_openai_compatible_chat_contract(monkeypatch):
     observed = {}
-    response_body = json.dumps(
-        {
-            "choices": [
-                {
-                    "message": {
-                        "content": json.dumps(
-                            {
-                                "title": "गाउँको कथा",
-                                "narration": "यो मौलिक नेपाली कथा हो।",
-                                "scenes": [{"description": "a village in the hills"}],
-                            }
-                        )
-                    }
-                }
-            ]
-        }
-    ).encode("utf-8")
+    monkeypatch.setattr("yoddha.story.random.choice", lambda options: "red panda")
+    response_body = json.dumps({"choices": [{"message": {"content": json.dumps(valid_online_story(), ensure_ascii=False)}}]}).encode("utf-8")
 
     class Response:
         headers = Message()
@@ -132,18 +126,45 @@ def test_story_generation_uses_openai_compatible_chat_contract(monkeypatch):
     assert observed["body"]["model"] == "test-model"
     assert observed["body"]["messages"][1]["content"] == "कथा विधा: लोककथा"
     assert "नेपाली देवनागरीमा" in observed["body"]["messages"][0]["content"]
-    assert story["narration"] == "यो मौलिक नेपाली कथा हो।"
+    assert len(story["narration"].split()) == 975
 
 
 def test_story_generation_rejects_missing_narration(monkeypatch):
-    monkeypatch.setattr(
-        "yoddha.story.request_json",
-        lambda *args, **kwargs: {
-            "choices": [{"message": {"content": '{"title":"दया","scenes":[{"description":"hills"}]}'}}]
-        },
-    )
-    with pytest.raises(ProviderError, match="missing narration"):
+    invalid = valid_online_story()
+    del invalid["narration"]
+    patch_story_responses(monkeypatch, [invalid] * 3)
+    with pytest.raises(ProviderError, match="narration is missing"):
         generate_story("https://example.test/v1", "secret", "model", "लोककथा")
+
+
+@pytest.mark.parametrize("mutate,expected", [
+    (lambda s: s.pop("animal"), "animal protagonist is missing"),
+    (lambda s: s["character"].pop("clothes"), "clothes"),
+    (lambda s: s.update(scenes=s["scenes"][:11]), "11 scenes"),
+    (lambda s: s.update(scenes=s["scenes"] + s["scenes"][:7]), "19 scenes"),
+])
+def test_story_generation_rejects_invalid_requirements(monkeypatch, mutate, expected):
+    invalid = valid_online_story()
+    mutate(invalid)
+    patch_story_responses(monkeypatch, [invalid] * 3)
+    with pytest.raises(ProviderError, match=expected):
+        generate_story("https://example.test/v1", "secret", "model", "लोककथा")
+
+
+def test_story_generation_retries_with_corrective_feedback(monkeypatch):
+    invalid = valid_online_story(11)
+    calls = patch_story_responses(monkeypatch, [invalid, valid_online_story()])
+    story = generate_story("https://example.test/v1", "secret", "model", "लोककथा")
+    assert len(story["scenes"]) == 12
+    assert "there are 11 scenes" in calls[1]["messages"][-1]["content"]
+
+
+def test_story_generation_retry_exhaustion_is_clear(monkeypatch):
+    invalid = valid_online_story(11)
+    calls = patch_story_responses(monkeypatch, [invalid] * 3)
+    with pytest.raises(ProviderError, match="after 3 attempts.*11 scenes"):
+        generate_story("https://example.test/v1", "secret", "model", "लोककथा")
+    assert len(calls) == 3
 
 
 def test_dry_run_does_not_require_paid_provider_credentials():
