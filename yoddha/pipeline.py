@@ -19,9 +19,13 @@ from yoddha.trending import fetch_trending_topics
 from yoddha.trend_filter import filter_story_topics
 from yoddha.trend_story import generate_trend_story
 from yoddha.story import generate_story as generate_ai_story
+from yoddha.image_provider import ImageProvider, KaggleBundleProvider, identity_prompt, scene_prompt
 from yoddha.local_story import generate_story as generate_local_story
 from yoddha.edge_voice import synthesize_voice as edge_voice
-from yoddha.youtube import build_youtube_service, content_hash, upload_video as upload_youtube
+from yoddha.youtube import (
+    build_youtube_service, content_hash, upload_thumbnail as upload_youtube_thumbnail,
+    upload_video as upload_youtube,
+)
 
 
 DRY_RUN_STORY = {
@@ -1037,6 +1041,10 @@ def _publish_youtube(settings, store, story, video_path):
     previous = store.uploads().get(digest, {}).get("youtube", {})
 
     if previous.get("status") == "uploaded" and previous.get("video_id"):
+        thumbnail = Path(story.get("thumbnail", ""))
+        if thumbnail.is_file():
+            service = build_youtube_service(settings.youtube_client_secrets, settings.youtube_token)
+            upload_youtube_thumbnail(service, previous["video_id"], thumbnail)
         return previous
 
     if previous and not previous.get("video_id"):
@@ -1066,6 +1074,9 @@ def _publish_youtube(settings, store, story, video_path):
         on_uploaded=remember,
     )
     store.update_upload(digest, "youtube", result)
+    thumbnail = Path(story.get("thumbnail", ""))
+    if thumbnail.is_file():
+        upload_youtube_thumbnail(service, result["video_id"], thumbnail)
     return result
 
 
@@ -1199,19 +1210,42 @@ def run_pipeline(settings: Settings, publish=False):
     if publish:
         _require_publish_credentials(settings)
 
-    try:
-        topics = fetch_trending_topics(30)
-    except Exception as error:
-        print(
-            f"TREND SOURCE FAILED; CONTINUING OFFLINE: "
-            f"{type(error).__name__}: {error}"
-        )
-        topics = []
+    kaggle_story_file = os.environ.get("KAGGLE_STORY_FILE", "").strip()
+    if settings.image_provider == "kaggle":
+        if not kaggle_story_file:
+            raise PipelineError("IMAGE_PROVIDER=kaggle requires KAGGLE_STORY_FILE pointing to the story JSON used by the Kaggle worker")
+        try:
+            story = json.loads(Path(kaggle_story_file).read_text(encoding="utf-8"))
+            if (
+                not isinstance(story, dict)
+                or not story.get("id")
+                or not story.get("title")
+                or not story.get("narration")
+                or not isinstance(story.get("scenes"), list)
+                or not story["scenes"]
+                or any(not isinstance(scene, dict) or not scene.get("description") for scene in story["scenes"])
+            ):
+                raise ValueError("story JSON requires id, title, narration, and scenes with descriptions")
+            story.setdefault("created_at", "kaggle-import")
+            story.setdefault("category", "Kaggle GPU generated")
+        except (OSError, json.JSONDecodeError, ValueError) as error:
+            raise PipelineError(f"Could not load Kaggle story JSON: {error}") from error
+    else:
+        try:
+            topics = fetch_trending_topics(30)
+        except Exception as error:
+            print(
+                f"TREND SOURCE FAILED; CONTINUING OFFLINE: "
+                f"{type(error).__name__}: {error}"
+            )
+            topics = []
 
-    matches = filter_story_topics(topics)
-    selected = random.choice(matches) if matches else None
+        matches = filter_story_topics(topics)
+        selected = random.choice(matches) if matches else None
 
-    if settings.openai_api_key.strip():
+    if settings.image_provider == "kaggle":
+        pass
+    elif settings.openai_api_key.strip():
         story_style = (
             selected["story_style"]
             if selected
@@ -1280,36 +1314,53 @@ def run_pipeline(settings: Settings, publish=False):
     edge_voice(story["narration"], voice_path)
 
     video_paths = []
-    for index, scene in enumerate(story["scenes"]):
-        description = scene.get("description", "Nepali story scene")
-        video_path_scene = story_directory / f"scene-{index + 1:03}.mp4"
-        try:
-            _create_scene_video(
-                description,
-                video_path_scene,
-                settings.pexels_api_key,
-                index,
-            )
-        except Exception as video_error:
-            raise PipelineError(
-                f"Scene {index + 1} has no usable moving video. "
-                f"Photo fallback is disabled; publishing stopped: {video_error}"
-            ) from video_error
-
-        if not video_path_scene.is_file() or video_path_scene.stat().st_size < 1024:
-            raise PipelineError(
-                f"Scene {index + 1} MP4 is missing or invalid; publishing stopped"
-            )
-
-        video_paths.append(video_path_scene)
-        print(f"SCENE {index + 1}: VERIFIED MOVING VIDEO")
+    if settings.image_provider == "kaggle":
+        video_paths, reference_path, thumbnail_path = KaggleBundleProvider().load(
+            story, story_directory
+        )
+        story["character_reference"] = str(reference_path)
+        story["thumbnail"] = str(thumbnail_path)
+        story_file.write_text(json.dumps(story, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    elif settings.image_provider == "sd-webui":
+        provider = ImageProvider(settings.image_api_url)
+        identity = story.get("character") or {
+            "species": story.get("animal", "red panda"),
+            "face": "rounded expressive face, warm amber eyes, small dark nose",
+            "fur_colors": "species-accurate colors", "body_shape": "small compact proportions",
+            "clothes": "teal waistcoat over a cream shirt", "accessories": "small red scarf and brass pendant",
+        }
+        reference_path = story_directory / "character-reference.png"
+        provider.generate("Character turnaround portrait, " + identity_prompt(identity), reference_path, 768, 1024)
+        for index, scene in enumerate(story["scenes"]):
+            scene_path = story_directory / f"scene-{index + 1:03}.png"
+            provider.generate(scene_prompt(scene, identity), scene_path, 768, 1024, reference_path)
+            video_paths.append(scene_path)
+            print(f"SCENE {index + 1}: GENERATED CINEMATIC 3D IMAGE")
+        thumbnail_path = story_directory / "thumbnail.png"
+        provider.generate(
+            "Cinematic 3D animated story thumbnail, " + identity_prompt(identity)
+            + f"; title concept: {story['title']}; bold readable composition, no text, landscape 16:9",
+            thumbnail_path, 1280, 720, reference_path,
+        )
+        story["character_reference"] = str(reference_path)
+        story["thumbnail"] = str(thumbnail_path)
+        story_file.write_text(json.dumps(story, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    elif settings.image_fallback == "stock":
+        print("IMAGE FALLBACK: STOCK VIDEO (explicitly enabled by IMAGE_FALLBACK=stock)")
+        for index, scene in enumerate(story["scenes"]):
+            path = story_directory / f"scene-{index + 1:03}.mp4"
+            _create_scene_video(scene.get("description", "Nepal story scene"), path, settings.pexels_api_key, index)
+            if not path.is_file() or path.stat().st_size < 1024:
+                raise PipelineError(f"Stock fallback scene {index + 1} is missing or invalid")
+            video_paths.append(path)
+    else:
+        raise PipelineError("No image-generation provider is configured. Set IMAGE_PROVIDER=kaggle after importing a Kaggle asset bundle, or IMAGE_PROVIDER=sd-webui and IMAGE_API_URL; explicitly enable stock fallback with IMAGE_FALLBACK=stock.")
 
 
     video_path = story_directory / "final.mp4"
     render_video(
         story, video_paths, voice_path, video_path,
         settings.ffmpeg, settings.ffprobe,
-        require_video_only=True,
     )
     validation = validate_video(
         video_path, settings.ffprobe, ffmpeg=settings.ffmpeg

@@ -1,5 +1,6 @@
 import random
 import uuid
+from yoddha.image_provider import character_identity
 from datetime import datetime, timezone
 
 # Offline Nepali story engine. No paid API or internet required.
@@ -142,32 +143,30 @@ def generate_story(category: str) -> dict:
     ]
 
     index = 0
-    while _word_count(narration) < 450:
+    while _word_count(narration) < 950:
         narration += "\n\n" + reflections[index % len(reflections)]
         index += 1
 
     # Keep a hard upper bound while preserving complete paragraphs.
-    while _word_count(narration) > 550:
+    while _word_count(narration) > 1100:
         parts = narration.split("\n\n")
         if len(parts) <= 4:
             break
         parts.pop(-2)
         narration = "\n\n".join(parts)
 
-    scenes = [
-        {"description": f"Nepal cinematic landscape of {place} at sunrise"},
-        {"description": f"Nepali village life, {name} walking through a traditional village"},
-        {"description": "Nepali villagers discussing a difficult situation together"},
-        {"description": "Beautiful Himalayan foothills, rural Nepal, cinematic wide shot"},
-        {"description": "Nepali community working together and helping each other"},
-        {"description": "Peaceful Nepali village at golden hour, hopeful cinematic ending"},
-    ]
-
+    animal = random.choice(("red panda", "white lion", "Bengal tiger", "snow leopard"))
+    identity = character_identity(animal)
+    identity["name"] = name
+    beats_for_scenes = [b for group in beats for b in group]
+    scenes = [{"description": f"{animal} {name}, {identity['face']}, {identity['fur_colors']}, wearing {identity['clothes']} and {identity['accessories']}, {beat[:150]} in {place}; cinematic 3D animated Nepal environment, medium camera framing, warm directional lighting."} for beat in beats_for_scenes[:12]]
     return {
         "id": str(uuid.uuid4()),
         "created_at": datetime.now(timezone.utc).isoformat(),
         "category": category,
         "title": title,
+        "animal": animal,
+        "character": identity,
         "narration": narration,
         "scenes": scenes,
     }

@@ -121,14 +121,13 @@ def render_video(
     if not image_paths or not voice_path.is_file():
         raise PipelineError("Rendering requires at least one scene image and a voice track")
 
-    if require_video_only:
-        allowed_video_suffixes = {".mp4", ".mov", ".m4v", ".webm"}
-        for index, source in enumerate(image_paths, start=1):
-            if source.suffix.lower() not in allowed_video_suffixes:
-                raise PipelineError(
-                    f"Scene {index} is not a video file; photo input is forbidden in production: {source}"
-                )
-
+    video_suffixes = {".mp4", ".mov", ".m4v", ".webm"}
+    image_suffixes = {".png", ".jpg", ".jpeg", ".webp"}
+    for index, source in enumerate(image_paths, start=1):
+        suffix = source.suffix.lower()
+        if suffix not in video_suffixes | image_suffixes:
+            raise PipelineError(f"Scene {index} has an unsupported input type: {source}")
+        if require_video_only and suffix in video_suffixes:
             probe = _run(
                 [
                     ffprobe, "-v", "error",
@@ -154,13 +153,18 @@ def render_video(
     output_path.parent.mkdir(parents=True, exist_ok=True)
     work_directory = output_path.parent / f".{output_path.stem}-render"
     work_directory.mkdir(parents=True, exist_ok=True)
+    frame_rate = 30
+    total_frames = max(1, round(duration * frame_rate))
     scene_duration = duration / len(image_paths)
     scene_clips: list[Path] = []
     for index, image in enumerate(image_paths):
         if not image.is_file():
             raise PipelineError(f"Scene image is missing: {image}")
         clip = work_directory / f"scene-{index:03}.mp4"
-        is_video = image.suffix.lower() in {".mp4", ".mov", ".m4v", ".webm"}
+        is_video = image.suffix.lower() in video_suffixes
+        start_frame = round(index * total_frames / len(image_paths))
+        end_frame = round((index + 1) * total_frames / len(image_paths))
+        clip_frames = max(1, end_frame - start_frame)
 
         command = [
             ffmpeg, "-hide_banner", "-loglevel", "error", "-y"
@@ -169,16 +173,16 @@ def render_video(
         if is_video:
             command += ["-stream_loop", "-1", "-i", str(image)]
         else:
-            command += [
-                "-loop", "1", "-framerate", "30",
-                "-i", str(image)
-            ]
+            command += ["-loop", "1", "-framerate", str(frame_rate), "-i", str(image)]
 
         command += [
-            "-t", f"{scene_duration:.3f}",
+            "-frames:v", str(clip_frames),
             "-vf",
-            "scale=1080:1920:force_original_aspect_ratio=increase,"
-            "crop=1080:1920,fps=30,format=yuv420p",
+            ("scale=1200:2134:force_original_aspect_ratio=increase,crop=1200:2134,"
+             "zoompan=z='min(zoom+0.0005,1.12)':x='iw/2-(iw/zoom/2)+sin(on/45)*18':"
+             "y='ih/2-(ih/zoom/2)+cos(on/60)*18':d=1:s=1080x1920:fps=30,format=yuv420p"
+             if not is_video else
+             "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,format=yuv420p"),
             "-an", "-c:v", "libx264", "-threads", "2",
             "-preset", "veryfast", "-crf", "25",
             str(clip),
