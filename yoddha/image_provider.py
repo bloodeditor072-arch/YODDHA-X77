@@ -99,17 +99,58 @@ class KaggleBundleProvider:
         return images, reference, thumbnail
 
 
-def character_identity(animal: str) -> dict[str, str]:
-    """Stable visual identity fields used in every scene prompt."""
-    species = animal.strip() or "red panda"
-    fur = {
-        "white lion": "ivory white fur with a pale gold mane",
-        "Bengal tiger": "rich orange fur with crisp black stripes and a cream muzzle",
-        "red panda": "rust red fur, cream facial markings and dark legs",
-        "Asian elephant": "slate gray skin with soft pink ear edges",
-        "snow leopard": "smoky gray fur with dark rosettes and a white belly",
-    }.get(species, "natural detailed fur in species-accurate colors")
-    return {"species": species, "face": "rounded expressive face, warm amber eyes, small dark nose", "fur_colors": fur, "body_shape": "small, compact, child-friendly proportions", "clothes": "teal waistcoat over a cream shirt", "accessories": "small red scarf and a brass pendant"}
+CHARACTER_REGISTRY = {}
+
+_CHARACTER_SEEDS = {
+    "Lion": ("lion", "lion", "golden tawny coat", "cream coat"),
+    "Tiger": ("Bengal tiger", "Bengal tiger", "burnt orange coat with narrow black stripes", "amber coat with fine dark stripes"),
+    "Bear": ("Himalayan black bear", "Himalayan black bear", "black fur and a pale chest crescent", "dark brown fur and a pale chest crescent"),
+    "Monkey": ("rhesus monkey", "rhesus monkey", "warm brown fur and a rose face", "copper brown fur and a rose face"),
+    "Fox": ("red fox", "red fox", "rust fur and black stockings", "copper fur and cream socks"),
+    "Rabbit": ("rabbit", "rabbit", "soft gray fur", "snow white fur"),
+    "Dog": ("dog", "dog", "sable-and-cream coat", "honey-gold coat"),
+    "Cat": ("cat", "cat", "charcoal tabby coat", "calico coat"),
+    "Elephant": ("Asian elephant", "Asian elephant", "slate gray skin with pink ear edges", "smoke gray skin with rose ear edges"),
+    "Deer": ("spotted deer", "spotted deer", "cinnamon coat with ivory spots", "russet coat with ivory spots"),
+    "Panda": ("red panda", "red panda", "rust red fur with cream facial markings and dark legs", "copper-red fur with cream facial markings and dark legs"),
+    "Wolf": ("Himalayan wolf", "Himalayan wolf", "silver-gray fur with a charcoal saddle", "pale ash fur with a charcoal saddle"),
+}
+_names = ("Aarav", "Mira", "Kiran", "Tara", "Nima", "Sita", "Rohan", "Lila", "Bikash", "Asha", "Dawa", "Gita", "Prabin", "Rupa", "Suman", "Anu", "Manish", "Pema", "Raj", "Maya", "Bir", "Nisha", "Tenzin", "Uma")
+_faces = ("broad square muzzle, amber eyes and a nick in the left brow", "heart-shaped muzzle, jade eyes and a freckle beside the nose", "long muzzle, dark eyes and a pale blaze", "round muzzle, blue-gray eyes and one bent whisker", "narrow muzzle, copper eyes and a dark nose stripe", "soft cheeks, violet-brown eyes and cream brows")
+_bodies = ("tall athletic frame with broad shoulders", "short pear-shaped frame and sturdy legs", "lean long-limbed frame", "compact barrel-shaped frame", "small nimble frame with oversized ears", "slender frame with a long expressive tail")
+_clothes = ("indigo field jacket with brass toggles", "marigold wrap vest with green stitching", "plum tunic with a woven sash", "teal rain cape with ivory piping", "rust-red waistcoat with wooden buttons", "sky-blue explorer overalls")
+_accessories = ("round spectacles and a copper compass", "woven headband and a tiny bell", "leather satchel and a blue feather", "striped scarf and a moonstone pin", "canvas belt with a brass whistle", "red neckerchief and a carved bead")
+_voices = ("clear low baritone with a gentle Nepali cadence", "bright mezzo voice with crisp playful phrasing", "warm breathy tenor that slows when thoughtful", "light alto with a lilting rhythm", "resonant bass with careful measured diction", "sunny soprano with quick expressive rises")
+_personalities = ("patient planner who protects shy friends", "curious jokester who acts before thinking", "quietly brave helper who notices small details", "energetic optimist who loves teamwork", "proud competitor learning to share credit", "inventive dreamer who asks many questions")
+_facial_marks = ("a crescent-shaped cream brow mark", "three freckles across the right cheek", "a dark diamond mark on the nose bridge", "one pale eyelash above the left eye", "a tiny notch in the right ear", "a white chin tuft", "a russet spot beneath the left eye", "a narrow stripe between the eyes", "a dimple on the left muzzle", "a dark ring around the right eye", "a pale dot at the forehead", "a small scar above the nose", "a charcoal cheek patch", "a golden brow streak", "a split-color nose", "a soft gray muzzle stripe", "one curled whisker", "a teardrop marking by the eye", "a pale blaze down the forehead", "a dark lower-lip patch", "a freckled nose", "a cream cheek crescent", "a tiny brow tuft", "a silver chin spot")
+_voice_signatures = ("with rounded vowels", "with a gravelly laugh", "with a soft breath at phrase ends", "with a quick upward lilt", "with deliberate pauses", "with a bright ringing tone", "with a husky undertone", "with a gentle musical cadence", "with crisp consonants", "with a playful purr", "with a reassuring softness", "with a lively rhythm", "with a resonant chest tone", "with airy high notes", "with a calm steady pace", "with a warm storyteller's cadence", "with clipped comic timing", "with a quiet thoughtful hum", "with bold clear projection", "with a tender singsong rhythm", "with an amused rasp", "with a measured soothing pace", "with a nimble melodic rise", "with a low velvet resonance")
+_behavior_signatures = ("and always checks on the youngest", "and collects useful clues", "and offers help before being asked", "and turns mistakes into jokes", "and listens before making a plan", "and shares every discovery", "and keeps a careful map", "and cheers for other people's wins", "and tests ideas patiently", "and remembers every promise", "and prefers peaceful solutions", "and asks the group for ideas", "and stays calm in storms", "and makes newcomers feel welcome", "and notices who feels left out", "and celebrates small progress", "and takes responsibility for errors", "and brings practical tools", "and speaks up for fairness", "and never leaves a friend behind", "and learns from elders", "and enjoys teaching skills", "and protects the forest paths", "and finds hope in hard moments")
+for species_index, (label, seed) in enumerate(_CHARACTER_SEEDS.items()):
+    for gender_index, gender in enumerate(("male", "female")):
+        slot = species_index * 2 + gender_index
+        species, female_species, coat_m, coat_f = seed
+        CHARACTER_REGISTRY[f"{label.lower()}_{gender}"] = {
+            "name": _names[slot], "species": female_species if gender == "female" else species,
+            "gender": gender, "face": _faces[slot % len(_faces)] + ", " + _facial_marks[slot],
+            "fur_colors": coat_f if gender == "female" else coat_m,
+            "body_shape": _bodies[slot % len(_bodies)], "clothes": _clothes[slot % len(_clothes)],
+            "accessories": _accessories[slot % len(_accessories)], "voice": _voices[slot % len(_voices)],
+            "personality": _personalities[slot % len(_personalities)] + " " + _behavior_signatures[slot],
+            "voice": _voices[slot % len(_voices)] + " " + _voice_signatures[slot],
+        }
+
+def character_identity(animal: str, gender: str | None = None) -> dict[str, str]:
+    """Return a copy of a permanent identity from the central registry."""
+    raw = animal.strip().lower()
+    aliases = {"red panda": "Panda", "giant panda": "Panda", "lioness": "Lion", "bengal tigress": "Tiger"}
+    raw = aliases.get(raw, raw).lower()
+    label = next((key for key, seed in _CHARACTER_SEEDS.items() if raw in {key.lower(), seed[0].lower(), seed[1].lower()}), None)
+    if label is None:
+        raise ValueError(f"Unknown registered animal species: {animal}")
+    chosen_gender = (gender or "male").lower()
+    if chosen_gender not in {"male", "female"}:
+        raise ValueError("gender must be male or female")
+    return dict(CHARACTER_REGISTRY[f"{label.lower()}_{chosen_gender}"])
 
 
 def identity_prompt(identity: dict[str, str]) -> str:
@@ -118,4 +159,4 @@ def identity_prompt(identity: dict[str, str]) -> str:
 
 def scene_prompt(scene: dict, identity: dict[str, str]) -> str:
     description = scene.get("description", "")
-    return f"Cinematic 3D animated film still, {identity_prompt(identity)}; scene action and setting: {description}; preserve the exact same character design, face, fur, clothes and accessories; rich detailed fur, expressive eyes, natural cinematic light, vertical composition"
+    return f"Cinematic 3D animated film scene, {identity_prompt(identity)}; scene action and setting: {description}; preserve this exact registered identity in every scene; rich detailed fur, expressive eyes, natural cinematic light, vertical composition"

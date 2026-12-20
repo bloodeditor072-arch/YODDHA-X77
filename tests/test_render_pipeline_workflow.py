@@ -462,6 +462,42 @@ def test_production_pipeline_builds_nepali_story_and_persists_history(monkeypatc
     assert pipeline.StateStore(settings.state_directory).history()[0]["fingerprint"]
 
 
+def test_pipeline_uses_local_shutter_with_registered_character_prompt(monkeypatch, tmp_path):
+    settings = Settings.from_env({
+        "OUTPUT_DIRECTORY": str(tmp_path / "output"),
+        "STATE_DIRECTORY": str(tmp_path / "state"),
+        "VIDEO_PROVIDER": "shutter",
+    })
+    identity = pipeline.generate_local_story("लोककथा")["character"]
+    story = {
+        "id": "shutter-story", "created_at": "now", "category": "लोककथा",
+        "title": "कथा", "narration": "यो मौलिक कथा हो।",
+        "character": identity, "scenes": [{"description": "crosses a mountain bridge"}],
+    }
+    monkeypatch.setattr(pipeline, "fetch_trending_topics", lambda limit: [])
+    monkeypatch.setattr(pipeline, "generate_local_story", lambda *args: story)
+    monkeypatch.setattr(pipeline, "edge_voice", lambda text, destination: destination.write_bytes(b"voice"))
+    generated = []
+    class Provider:
+        def __init__(self, executable, model, ffprobe):
+            assert executable == "shutter"
+            assert model == "wan2.1-t2v-1.3b-8bit"
+        def generate(self, prompt, destination):
+            generated.append((prompt, destination))
+            destination.write_bytes(b"generated mp4")
+    monkeypatch.setattr(pipeline, "ShutterVideoProvider", Provider)
+    monkeypatch.setattr(pipeline, "render_video", lambda story_data, clips, voice, output, *args, **kwargs: output.write_bytes(b"rendered"))
+    monkeypatch.setattr(pipeline, "validate_video", lambda *args, **kwargs: {"duration": 30})
+    result = pipeline.run_pipeline(settings)
+    assert result["status"] == "validated"
+    assert len(generated) == 1
+    prompt, clip = generated[0]
+    assert str(tmp_path / "output/shutter-story/scene-001.mp4") == str(clip)
+    for value in identity.values():
+        assert value in prompt
+    assert "crosses a mountain bridge" in prompt
+
+
 
 def test_youtube_credentials_are_checked_before_story_generation(monkeypatch, tmp_path):
     settings = Settings.from_env({
@@ -517,5 +553,5 @@ def test_workflow_has_guarded_daily_production():
     assert "workflow_dispatch:" in workflow
     assert 'cron: "0 23 * * *"' in workflow
     assert "github.ref == 'refs/heads/main'" in workflow
-    assert "github.event_name == 'schedule' || inputs.publish" in workflow
+    assert "github.event_name == 'workflow_dispatch' && inputs.publish" in workflow
     assert "vars.ENABLE_REAL_PUBLISHING" not in workflow

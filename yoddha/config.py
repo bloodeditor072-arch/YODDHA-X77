@@ -22,6 +22,10 @@ class Settings:
     image_provider: str
     image_api_url: str
     image_fallback: str
+    video_provider: str
+    video_api_token: str = field(repr=False)
+    video_model_version: str
+    video_api_url: str
     youtube_client_secrets: Path
     youtube_token: Path
     tiktok_access_token: str = field(repr=False)
@@ -33,6 +37,8 @@ class Settings:
     ffmpeg: str
     ffprobe: str
     dry_run: bool
+    shutter_bin: str = "shutter"
+    shutter_model: str = "wan2.1-t2v-1.3b-8bit"
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None, dry_run: bool = False) -> "Settings":
@@ -72,6 +78,10 @@ class Settings:
             image_provider=values.get("IMAGE_PROVIDER", "none").strip().lower(),
             image_api_url=values.get("IMAGE_API_URL", "http://127.0.0.1:7860").strip(),
             image_fallback=values.get("IMAGE_FALLBACK", "none").strip().lower(),
+            video_provider=values.get("VIDEO_PROVIDER", "none").strip().lower(),
+            video_api_token=values.get("VIDEO_API_TOKEN", ""),
+            video_model_version=values.get("VIDEO_MODEL_VERSION", ""),
+            video_api_url=values.get("VIDEO_API_URL", "https://api.replicate.com/v1").strip(),
             youtube_client_secrets=Path(values.get("YOUTUBE_CLIENT_SECRETS", ".credentials/client_secrets.json")),
             youtube_token=Path(values.get("YOUTUBE_TOKEN", ".credentials/youtube-token.json")),
             tiktok_access_token=values.get("TIKTOK_ACCESS_TOKEN", ""),
@@ -83,6 +93,8 @@ class Settings:
             ffmpeg=values.get("FFMPEG", "ffmpeg"),
             ffprobe=values.get("FFPROBE", "ffprobe"),
             dry_run=dry_run,
+            shutter_bin=values.get("SHUTTER_BIN", "shutter").strip() or "shutter",
+            shutter_model=values.get("SHUTTER_MODEL", "wan2.1-t2v-1.3b-8bit").strip() or "wan2.1-t2v-1.3b-8bit",
         )
 
     def require_production_credentials(self) -> None:

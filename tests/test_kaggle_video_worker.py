@@ -1,0 +1,52 @@
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+
+WORKER_PATH = Path(__file__).parents[1] / "kaggle/yoddha-animal-scenes/worker.py"
+spec = importlib.util.spec_from_file_location("yoddha_kaggle_worker", WORKER_PATH)
+worker = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(worker)
+
+
+IDENTITY = {
+    "name": "Mira", "species": "red panda", "gender": "female",
+    "face": "heart muzzle, jade eyes", "fur_colors": "copper fur",
+    "body_shape": "small nimble body", "clothes": "teal cape",
+    "accessories": "brass compass", "voice": "warm alto", "personality": "curious",
+}
+
+
+def test_every_prompt_includes_character_face_fur_body_clothing_and_accessories():
+    prompt = worker.build_prompt({"description": "crosses a bridge"}, IDENTITY)
+    for field in ("face", "fur colors", "body shape", "clothes", "accessories"):
+        assert IDENTITY[field.replace(" ", "_")] in prompt
+    assert "crosses a bridge" in prompt
+
+
+def test_prompt_rejects_missing_character_detail():
+    identity = dict(IDENTITY)
+    del identity["accessories"]
+    with pytest.raises(ValueError, match="accessories"):
+        worker.build_prompt({"description": "walks"}, identity)
+
+
+def test_mp4_validation_checks_ffprobe_video_stream(monkeypatch, tmp_path):
+    path = tmp_path / "scene-001.mp4"
+    path.write_bytes(b"x" * 1100)
+    class Result:
+        stdout = json.dumps({"streams": [{"codec_type": "video", "codec_name": "h264"}], "format": {"format_name": "mov,mp4,m4a", "duration": "0.5"}})
+    monkeypatch.setattr(worker.subprocess, "run", lambda *args, **kwargs: Result())
+    assert worker.validate_mp4(path)["streams"][0]["codec_type"] == "video"
+
+
+def test_mp4_validation_rejects_container_without_video_stream(monkeypatch, tmp_path):
+    path = tmp_path / "scene-001.mp4"
+    path.write_bytes(b"x" * 1100)
+    class Result:
+        stdout = json.dumps({"streams": [], "format": {"format_name": "mov,mp4,m4a"}})
+    monkeypatch.setattr(worker.subprocess, "run", lambda *args, **kwargs: Result())
+    with pytest.raises(RuntimeError, match="no video stream"):
+        worker.validate_mp4(path)

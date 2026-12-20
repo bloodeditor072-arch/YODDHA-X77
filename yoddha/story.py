@@ -7,10 +7,10 @@ from typing import Any
 
 from yoddha.errors import ProviderError
 from yoddha.http_client import request_json
-from yoddha.image_provider import character_identity
+from yoddha.image_provider import character_identity, identity_prompt
 
 RETRY_LIMIT = 3
-CHARACTER_FIELDS = ("species", "name", "face", "fur_colors", "body_shape", "clothes", "accessories")
+CHARACTER_FIELDS = ("name", "species", "gender", "face", "fur_colors", "body_shape", "clothes", "accessories", "voice", "personality")
 
 
 def _parse_story(response: dict[str, Any]) -> dict[str, Any]:
@@ -42,7 +42,7 @@ def _parse_story(response: dict[str, Any]) -> dict[str, Any]:
     return story
 
 
-def _validate_story(story: dict[str, Any], expected_animal: str) -> list[str]:
+def _validate_story(story: dict[str, Any], expected_animal: str, expected_character: dict[str, str] | None = None) -> list[str]:
     problems = []
     if not isinstance(story.get("title"), str) or not story["title"].strip():
         problems.append("title is missing")
@@ -65,6 +65,8 @@ def _validate_story(story: dict[str, Any], expected_animal: str) -> list[str]:
             problems.append("character identity fields missing or empty: " + ", ".join(missing))
         elif isinstance(animal, str) and character["species"].strip().lower() != animal.strip().lower():
             problems.append("character species does not match animal protagonist")
+        elif expected_character and any(character.get(key, "").strip() != expected_character[key] for key in CHARACTER_FIELDS):
+            problems.append("character identity does not match the selected central registry character")
     scenes = story.get("scenes")
     if not isinstance(scenes, list):
         problems.append("scenes must be a list")
@@ -95,23 +97,23 @@ def _validate_story(story: dict[str, Any], expected_animal: str) -> list[str]:
 def generate_story(base_url: str, api_key: str, model: str, category: str, topic: str | None = None) -> dict[str, Any]:
 
     # ANIMAL_CHARACTER_SYSTEM_V1
-    animals = [
-        "white lion", "rhesus monkey", "Bengal tiger",
-        "red panda", "Asian elephant", "snow leopard",
-        "Himalayan black bear", "red fox", "rabbit",
-        "wolf", "deer", "leopard", "giant panda",
-        "raccoon", "horse", "golden eagle"
-    ]
+    animals = ["Lion", "Tiger", "Bear", "Monkey", "Fox", "Rabbit", "Dog", "Cat", "Elephant", "Deer", "Panda", "Wolf"]
     animal = random.choice(animals)
+    identity = character_identity(animal)
+    animal = identity["species"]
 
     messages = [
                 {
                     "role": "system",
-                    "content": ("You are an experienced Nepali storyteller. Return only valid JSON. The title and a complete 950–1100 word narration must be in Nepali Devanagari; write the story in नेपाली देवनागरीमा. "
-                        "Use exactly one clearly identified animal protagonist and 12–18 detailed English scene descriptions. "
-                        "JSON schema: title, narration, animal, character (species,name,face,fur_colors,body_shape,clothes,accessories), scenes (each with description). "
-                        "Every scene must explicitly include the same protagonist and repeat the exact identity traits, with action, environment, camera framing and lighting. "
-                        f"The protagonist animal is {animal}. Scenes must follow the narration in order.")
+                    "content": ("You are an experienced Nepali screenwriter creating realistic human-life social dramas starring anthropomorphic animal people. Return only valid JSON. "
+                        "The title and a complete 950–1100 word narration must be in Nepali Devanagari; write in नेपाली देवनागरीमा. "
+                        "The animal characters live like ordinary people in modern Nepali society: families, marriage, children, school, jobs, offices, shops, hospitals, rent, debt, business, friendship, relationships, responsibility and money problems. "
+                        "Write a grounded cinematic drama with believable dialogue, emotional conflict, meaningful choices, consequences and a realistic resolution. "
+                        "This is NOT an animal fable, jungle adventure, wildlife rescue, forest story, fairy tale or moral lesson for animals. No wild-animal behavior, magical powers or environmental rescue plots. "
+                        "Use exactly one registered animal protagonist and 12–18 detailed English scene descriptions. "
+                        "JSON schema: title, narration, animal, character (species,name,gender,face,fur_colors,body_shape,clothes,accessories,voice,personality), scenes (each with description). "
+                        "Every scene must explicitly include the same protagonist and repeat the exact identity traits, with a realistic human-life action, Nepali environment, camera framing and lighting. "
+                        f"The protagonist is the registered character {identity_prompt(identity)}. Do not change any identity detail. Scenes follow narration in order.")
                 },
                 {"role": "user", "content": f"कथा विधा: {category}" + (f"\nट्रेन्डिङ विषयबाट प्रेरणा: {topic.strip()}\nत्यस विषयलाई नक्कल नगरी मौलिक कथा बनाउनुहोस्।" if topic and topic.strip() else "")},
             ]
@@ -130,7 +132,7 @@ def generate_story(base_url: str, api_key: str, model: str, category: str, topic
         )
         try:
             story = _parse_story(response)
-            problems = _validate_story(story, animal)
+            problems = _validate_story(story, animal, identity)
         except ValueError as error:
             problems = [str(error)]
         if not problems:
@@ -143,7 +145,7 @@ def generate_story(base_url: str, api_key: str, model: str, category: str, topic
     title, narration, scenes = story["title"], story["narration"], story["scenes"]
     character = story["character"]
     normalized_scenes = [{"description": scene["description"].strip()} for scene in scenes]
-    identity = {key: character[key].strip() for key in CHARACTER_FIELDS}
+    identity = dict(identity)
     return {
         "id": str(uuid.uuid4()),
         "created_at": datetime.now(timezone.utc).isoformat(),

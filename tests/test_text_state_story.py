@@ -9,6 +9,7 @@ from yoddha.config import Settings
 from yoddha.errors import PipelineError, ProviderError
 from yoddha.state import StateStore
 from yoddha.story import generate_story
+from yoddha.image_provider import character_identity, identity_prompt
 from yoddha.text import story_fingerprint, subtitle_lines, tokenize_nepali
 from yoddha import http_client
 
@@ -59,14 +60,10 @@ def test_corrupt_state_fails_explicitly(tmp_path):
 
 
 def valid_online_story(scene_count=12):
-    traits = {
-        "species": "red panda", "name": "Mitra", "face": "round face",
-        "fur_colors": "rust red fur", "body_shape": "small sturdy body",
-        "clothes": "blue jacket", "accessories": "silver scarf",
-    }
-    scene = ("Mitra the red panda has a round face, rust red fur, small sturdy body, blue jacket and silver scarf, "
-             "leading the rescue through a forest beside a river; wide camera framing captures the action in warm natural lighting.")
-    return {"title": "मित्राको यात्रा", "narration": "कथा " * 975, "animal": "red panda",
+    traits = character_identity("red panda")
+    scene = (f"{traits['name']} the {traits['species']} {identity_prompt(traits)}, leading the rescue through a forest beside a river; "
+             "wide camera framing captures the action in warm natural lighting.")
+    return {"title": "मित्राको यात्रा", "narration": "कथा " * 975, "animal": traits["species"],
             "character": traits, "scenes": [{"description": scene} for _ in range(scene_count)]}
 
 
@@ -88,7 +85,7 @@ def test_story_generation_validates_provider_shape(monkeypatch):
     assert story["title"] == "मित्राको यात्रा"
     assert story["category"] == "लोककथा"
     assert len(story["scenes"]) == 12
-    assert all("Mitra" in scene["description"] and "rust red fur" in scene["description"] for scene in story["scenes"])
+    assert all(story["character"]["name"] in scene["description"] and story["character"]["fur_colors"] in scene["description"] for scene in story["scenes"])
     assert all(len(scene["description"].split()) >= 18 and "camera" in scene["description"] and "lighting" in scene["description"] for scene in story["scenes"])
 
 

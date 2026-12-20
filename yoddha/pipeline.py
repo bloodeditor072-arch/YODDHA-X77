@@ -20,6 +20,8 @@ from yoddha.trend_filter import filter_story_topics
 from yoddha.trend_story import generate_trend_story
 from yoddha.story import generate_story as generate_ai_story
 from yoddha.image_provider import ImageProvider, KaggleBundleProvider, identity_prompt, scene_prompt
+from yoddha.video_provider import ReplicateVideoProvider, ShutterVideoProvider
+from yoddha.kaggle_video import KaggleWanVideoProvider
 from yoddha.local_story import generate_story as generate_local_story
 from yoddha.edge_voice import synthesize_voice as edge_voice
 from yoddha.youtube import (
@@ -1083,7 +1085,7 @@ def _publish_youtube(settings, store, story, video_path):
 
 
 def _create_youtube_shorts(settings, story, video_path):
-    """Create two portrait Shorts from the rendered, subtitled master video."""
+    """Create exactly one portrait YouTube Short from the master video."""
     probe = subprocess.run(
         [
             settings.ffprobe, "-v", "error",
@@ -1094,65 +1096,53 @@ def _create_youtube_shorts(settings, story, video_path):
         check=True, capture_output=True, text=True,
     )
     duration = float(probe.stdout.strip())
-    short_duration = 55.0
+    short_duration = min(55.0, duration)
 
-    if duration < short_duration * 2:
-        raise PipelineError("Master video is too short to create two separate Shorts")
+    if duration < 15:
+        raise PipelineError("Master video is too short to create a YouTube Short")
 
-    output_dir = Path(video_path).parent
-    starts = [
-        min(duration - short_duration, duration * 0.12),
-        min(duration - short_duration, duration * 0.58),
-    ]
+    # Use one central excerpt; never create duplicate Shorts.
+    start = max(0.0, min(duration - short_duration, duration * 0.12))
+    destination = Path(video_path).parent / "short-1.mp4"
 
-    results = []
-    for index, start in enumerate(starts, 1):
-        destination = output_dir / f"short-{index}.mp4"
-        _run_media([
-            settings.ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
-            "-ss", f"{start:.3f}", "-i", str(video_path),
-            "-t", f"{short_duration:.3f}",
-            "-map", "0:v:0", "-map", "0:a:0?",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-            "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "160k",
-            "-movflags", "+faststart",
-            str(destination),
-        ])
-        if not destination.is_file() or destination.stat().st_size < 1024:
-            raise PipelineError(f"Short {index} was not created correctly")
+    _run_media([
+        settings.ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+        "-ss", f"{start:.3f}", "-i", str(video_path),
+        "-t", f"{short_duration:.3f}",
+        "-map", "0:v:0", "-map", "0:a:0?",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+        "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "160k",
+        "-movflags", "+faststart",
+        str(destination),
+    ])
 
-        validate_video(
-            destination, settings.ffprobe,
-            ffmpeg=settings.ffmpeg, max_duration=180,
-        )
-        results.append(destination)
-        print(f"YOUTUBE SHORT {index}: VERIFIED")
+    if not destination.is_file() or destination.stat().st_size < 1024:
+        raise PipelineError("YouTube Short was not created correctly")
 
-    return results
+    validate_video(
+        destination, settings.ffprobe,
+        ffmpeg=settings.ffmpeg, max_duration=180,
+    )
+    print("YOUTUBE SHORT: VERIFIED")
+    return [destination]
 
 
 def _publish_youtube_shorts(settings, store, story, video_path):
+    """Publish exactly one Short."""
     short_paths = _create_youtube_shorts(settings, story, video_path)
-    results = []
+    short_story = dict(story)
+    short_story["title"] = f"{story['title']} #Shorts"[:100]
 
-    for index, short_path in enumerate(short_paths, 1):
-        short_story = dict(story)
-        short_story["title"] = (
-            f"{story['title']} | भाग {index} #Shorts"
-        )[:100]
-
-        result = _publish_youtube(
-            settings, store, short_story, short_path
-        )
-        results.append({
-            "part": index,
-            "video": str(short_path),
-            **result,
-        })
-        print(f"YOUTUBE SHORT {index}: {result.get('status')}")
-
-    return results
+    result = _publish_youtube(
+        settings, store, short_story, short_paths[0]
+    )
+    print(f"YOUTUBE SHORT: {result.get('status')}")
+    return [{
+        "part": 1,
+        "video": str(short_paths[0]),
+        **result,
+    }]
 
 
 def _generate_long_ai_story(settings, story_style, story_topic):
@@ -1314,7 +1304,23 @@ def run_pipeline(settings: Settings, publish=False):
     edge_voice(story["narration"], voice_path)
 
     video_paths = []
-    if settings.image_provider == "kaggle":
+    if settings.video_provider == "kaggle":
+        video_paths = KaggleWanVideoProvider().generate(story, story_directory)
+        print(f"KAGGLE WAN: VALIDATED {len(video_paths)} SCENE VIDEOS")
+    elif settings.video_provider in {"replicate", "shutter"}:
+        if settings.video_provider == "shutter":
+            video_provider = ShutterVideoProvider(settings.shutter_bin, settings.shutter_model, settings.ffprobe)
+        else:
+            video_provider = ReplicateVideoProvider(settings.video_api_token, settings.video_model_version, settings.video_api_url)
+        identity = story.get("character")
+        if not isinstance(identity, dict):
+            raise PipelineError("AI video generation requires the story's registered character identity")
+        for index, scene in enumerate(story["scenes"]):
+            path = story_directory / f"scene-{index + 1:03}.mp4"
+            video_provider.generate(scene_prompt(scene, identity), path)
+            video_paths.append(path)
+            print(f"SCENE {index + 1}: GENERATED AI VIDEO")
+    elif settings.image_provider == "kaggle":
         video_paths, reference_path, thumbnail_path = KaggleBundleProvider().load(
             story, story_directory
         )
@@ -1354,7 +1360,7 @@ def run_pipeline(settings: Settings, publish=False):
                 raise PipelineError(f"Stock fallback scene {index + 1} is missing or invalid")
             video_paths.append(path)
     else:
-        raise PipelineError("No image-generation provider is configured. Set IMAGE_PROVIDER=kaggle after importing a Kaggle asset bundle, or IMAGE_PROVIDER=sd-webui and IMAGE_API_URL; explicitly enable stock fallback with IMAGE_FALLBACK=stock.")
+        raise PipelineError("No scene provider is configured. For local AI moving video set VIDEO_PROVIDER=shutter (optionally SHUTTER_BIN and SHUTTER_MODEL), or use VIDEO_PROVIDER=replicate with VIDEO_API_TOKEN and VIDEO_MODEL_VERSION. Still-image options remain IMAGE_PROVIDER=kaggle or sd-webui; stock footage requires explicit IMAGE_FALLBACK=stock.")
 
 
     video_path = story_directory / "final.mp4"

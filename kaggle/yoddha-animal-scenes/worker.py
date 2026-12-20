@@ -1,0 +1,152 @@
+"""Generate genuine Wan2.1 text-to-video scene clips on a Kaggle GPU.
+
+Configure YODDHA_STORY_JSON and optionally TEST_MODE=1 before execution.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import subprocess
+import time
+from pathlib import Path
+from typing import Any
+
+MODEL_ID = "Wan-AI/Wan2.1-T2V-1.3B-Diffusers"
+ROOT = Path(os.environ.get("YODDHA_OUTPUT_DIR", "/kaggle/working/yoddha-output"))
+STORY = Path(os.environ.get("YODDHA_STORY_JSON", "/kaggle/input/yoddha-story/story.json"))
+MANIFEST_NAME = "manifest.json"
+SEED = 772077
+WIDTH = 480
+HEIGHT = 832
+FPS = 16
+FRAMES = 17
+TEST_FRAMES = 81
+TEST_STEPS = 8
+FULL_STEPS = 20
+
+
+def build_prompt(scene: dict[str, Any], identity: dict[str, Any]) -> str:
+    """Retain all story character identity details in every scene prompt."""
+    keys = ("name", "species", "gender", "face", "fur_colors", "body_shape", "clothes", "accessories")
+    missing = [key for key in keys if not isinstance(identity.get(key), str) or not identity[key].strip()]
+    if missing:
+        raise ValueError("character identity missing required fields: " + ", ".join(missing))
+    description = scene.get("description") if isinstance(scene, dict) else None
+    if not isinstance(description, str) or not description.strip():
+        raise ValueError("every scene must have a non-empty description")
+    traits = "; ".join(f"{key.replace('_', ' ')}: {identity[key]}" for key in keys)
+    return (f"Photorealistic live-action cinema footage, not animation. "
+            f"Main character identity, consistent throughout: {traits}. "
+            f"Action and setting: {description.strip()}. "
+            "Realistic anthropomorphic animal person, natural animal head and detailed lifelike fur, "
+            "believable human body proportions, natural posture and human-like movement. "
+            "Authentic contemporary Nepal, real Nepali streets, houses, shops and architecture. "
+            "Natural daylight, physically accurate shadows, realistic textures, expressive emotion, "
+            "cinematic 35mm camera, documentary realism, consistent face and clothing. "
+            "No cartoon, no anime, no illustration, no stylized CGI, no plastic texture, "
+            "no fantasy scenery, no text, no watermark.")
+
+
+def validate_mp4(path: Path) -> dict[str, Any]:
+    """Require ffprobe to decode MP4 metadata and report a video stream."""
+    if not path.is_file() or path.stat().st_size < 1024:
+        raise RuntimeError(f"MP4 output is missing or empty: {path}")
+    try:
+        result = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=format_name,duration:stream=codec_type,codec_name,width,height,nb_frames", "-of", "json", str(path)],
+            check=True, capture_output=True, text=True, timeout=60,
+        )
+        metadata = json.loads(result.stdout)
+    except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as error:
+        raise RuntimeError(f"ffprobe failed for {path}: {error}") from error
+    streams = metadata.get("streams", [])
+    if not any(item.get("codec_type") == "video" for item in streams):
+        raise RuntimeError(f"ffprobe found no video stream in {path}")
+    formats = metadata.get("format", {}).get("format_name", "")
+    if "mp4" not in formats.split(",") and "mov" not in formats.split(","):
+        raise RuntimeError(f"ffprobe did not identify an MP4 container for {path}")
+    return metadata
+
+
+def _write_video(frames: list[Any], destination: Path) -> None:
+    """Encode generated Diffusers frames into a real H.264 MP4."""
+    import imageio.v2 as imageio
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    imageio.mimwrite(destination, frames, fps=FPS, codec="libx264", quality=8,
+                     pixelformat="yuv420p", macro_block_size=None, ffmpeg_log_level="error")
+
+
+def run(story_path: Path = STORY, output_dir: Path = ROOT, test_mode: bool | None = None) -> list[Path]:
+    import torch
+    from diffusers import WanPipeline
+
+    if not torch.cuda.is_available():
+        raise RuntimeError("Kaggle GPU is unavailable. Enable an eligible NVIDIA GPU accelerator and restart.")
+    story = json.loads(story_path.read_text(encoding="utf-8"))
+    scenes = story.get("scenes")
+    identity = story.get("character")
+    if not isinstance(scenes, list) or not scenes:
+        raise ValueError("story.json must contain a non-empty scenes list")
+    if not isinstance(identity, dict):
+        raise ValueError("story.json must contain its registered character identity")
+    active_test = (os.environ.get("TEST_MODE", "0").lower() in {"1", "true", "yes"}) if test_mode is None else test_mode
+    selected = scenes[:1] if active_test else scenes
+    gpu = torch.cuda.get_device_properties(0)
+    print(f"GPU: {gpu.name}; VRAM: {gpu.total_memory / (1024**3):.2f} GiB")
+    print(f"MODEL: {MODEL_ID}; TEST_MODE: {active_test}")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    manifest_path = output_dir / MANIFEST_NAME
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {"model": MODEL_ID, "completed": {}}
+    except (OSError, json.JSONDecodeError):
+        manifest = {"model": MODEL_ID, "completed": {}}
+    completed = manifest.setdefault("completed", {})
+
+    started = time.monotonic()
+    dtype = torch.float16
+    pipe = WanPipeline.from_pretrained(MODEL_ID, torch_dtype=dtype)
+    pipe.enable_model_cpu_offload()
+    if hasattr(pipe, "vae"):
+        if hasattr(pipe.vae, "enable_tiling"):
+            pipe.vae.enable_tiling()
+        if hasattr(pipe.vae, "enable_slicing"):
+            pipe.vae.enable_slicing()
+    generated: list[Path] = []
+    for index, scene in enumerate(selected, 1):
+        key = f"scene-{index:03}"
+        destination = output_dir / f"{key}.mp4"
+        prompt = build_prompt(scene, identity)
+        fingerprint = hashlib.sha256((MODEL_ID + prompt + str(active_test)).encode()).hexdigest()
+        if completed.get(key) == fingerprint and destination.is_file():
+            try:
+                validate_mp4(destination)
+                print(f"RESUME: validated existing {destination}")
+                generated.append(destination)
+                continue
+            except RuntimeError:
+                pass
+        frames_count = TEST_FRAMES if active_test else FRAMES
+        steps = TEST_STEPS if active_test else FULL_STEPS
+        generator = torch.Generator(device="cuda").manual_seed(SEED + index)
+        import ftfy
+        import diffusers.pipelines.wan.pipeline_wan as wan_pipeline
+        wan_pipeline.ftfy = ftfy
+        result = pipe(prompt=prompt, height=HEIGHT, width=WIDTH, num_frames=frames_count,
+                      num_inference_steps=steps, guidance_scale=5.0, generator=generator)
+        _write_video(result.frames[0], destination)
+        metadata = validate_mp4(destination)
+        completed[key] = fingerprint
+        manifest.update({"model": MODEL_ID, "width": WIDTH, "height": HEIGHT, "fps": FPS, "test_mode": active_test})
+        manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        generated.append(destination)
+        print(f"VALIDATED: {destination} ({metadata.get('format', {}).get('duration', '?')} sec)")
+    print(f"GENERATION_DURATION_SECONDS: {time.monotonic() - started:.1f}")
+    print("OUTPUT_PATHS:")
+    for path in generated:
+        print(path)
+    return generated
+
+
+if __name__ == "__main__":
+    run()
