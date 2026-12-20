@@ -16,5 +16,14 @@
       "upload_status": "processed",
       "processing_status": "succeeded"
     }
+  },
+  "df9c02105c86e6d55033cb70c16c2487b598c77ed749d26a7913f5e8270de3d4": {
+    "youtube": {
+      "video_id": "I4BNdUp0bkU",
+      "status": "uploaded",
+      "privacy_status": "public",
+      "upload_status": "processed",
+      "processing_status": "succeeded"
+    }
   }
 }
