@@ -1070,8 +1070,82 @@ def _publish_youtube(settings, store, story, video_path):
 
 
 
+
+def _create_youtube_shorts(settings, story, video_path):
+    """Create two portrait Shorts from the rendered, subtitled master video."""
+    probe = subprocess.run(
+        [
+            settings.ffprobe, "-v", "error",
+            "-show_entries", "format=duration",
+            "-of", "default=noprint_wrappers=1:nokey=1",
+            str(video_path),
+        ],
+        check=True, capture_output=True, text=True,
+    )
+    duration = float(probe.stdout.strip())
+    short_duration = 55.0
+
+    if duration < short_duration * 2:
+        raise PipelineError("Master video is too short to create two separate Shorts")
+
+    output_dir = Path(video_path).parent
+    starts = [
+        min(duration - short_duration, duration * 0.12),
+        min(duration - short_duration, duration * 0.58),
+    ]
+
+    results = []
+    for index, start in enumerate(starts, 1):
+        destination = output_dir / f"short-{index}.mp4"
+        _run_media([
+            settings.ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+            "-ss", f"{start:.3f}", "-i", str(video_path),
+            "-t", f"{short_duration:.3f}",
+            "-map", "0:v:0", "-map", "0:a:0?",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+            "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "160k",
+            "-movflags", "+faststart",
+            str(destination),
+        ])
+        if not destination.is_file() or destination.stat().st_size < 1024:
+            raise PipelineError(f"Short {index} was not created correctly")
+
+        validate_video(
+            destination, settings.ffprobe,
+            ffmpeg=settings.ffmpeg, max_duration=180,
+        )
+        results.append(destination)
+        print(f"YOUTUBE SHORT {index}: VERIFIED")
+
+    return results
+
+
+def _publish_youtube_shorts(settings, store, story, video_path):
+    short_paths = _create_youtube_shorts(settings, story, video_path)
+    results = []
+
+    for index, short_path in enumerate(short_paths, 1):
+        short_story = dict(story)
+        short_story["title"] = (
+            f"{story['title']} | भाग {index} #Shorts"
+        )[:100]
+
+        result = _publish_youtube(
+            settings, store, short_story, short_path
+        )
+        results.append({
+            "part": index,
+            "video": str(short_path),
+            **result,
+        })
+        print(f"YOUTUBE SHORT {index}: {result.get('status')}")
+
+    return results
+
+
 def _generate_long_ai_story(settings, story_style, story_topic):
-    minimum_words = 400
+    minimum_words = 900
     last_word_count = 0
 
     for attempt in range(3):
@@ -1079,7 +1153,7 @@ def _generate_long_ai_story(settings, story_style, story_topic):
         if attempt > 0:
             feedback = (
                 f" अघिल्लो प्रयासमा कथा {last_word_count} शब्दको मात्र भयो। "
-                "यसपटक कम्तीमा ४५० देखि ५५० नेपाली शब्द लेख्नुहोस्। "
+                "यसपटक कम्तीमा ९५० देखि ११०० नेपाली शब्द लेख्नुहोस्। "
                 "घटना, संवाद, पात्र र अन्त्य विस्तार गर्नुहोस्।"
             )
             topic = (story_topic or "मौलिक नेपाली कथा") + feedback
@@ -1262,6 +1336,9 @@ def run_pipeline(settings: Settings, publish=False):
 
     if publish:
         result["youtube"] = _publish_youtube(settings, store, story, video_path)
+        result["youtube_shorts"] = _publish_youtube_shorts(
+            settings, store, story, video_path
+        )
         result["published"] = True
         result["status"] = "published"
 

@@ -218,11 +218,13 @@ def render_video(
     _write_sound_effects(effects, duration, [scene_duration * index for index in range(1, len(image_paths))])
     subtitles = output_path.with_suffix(".srt")
     write_srt(story["narration"], duration, subtitles)
+    subtitle_path = _ffmpeg_path(subtitles)
     subtitle_filter = (
-        f"subtitles='{_ffmpeg_path(subtitles)}':"
-        "force_style='FontName=Noto Sans Devanagari,FontSize=22,"
-        "PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,"
-        "BorderStyle=1,Outline=2,Alignment=2,MarginV=100'"
+        f"subtitles=filename='{subtitle_path}':"
+        "force_style='FontName=Noto Sans Devanagari\\,"
+        "FontSize=22\\,PrimaryColour=&H00FFFFFF\\,"
+        "OutlineColour=&H00000000\\,BorderStyle=1\\,"
+        "Outline=2\\,Alignment=2\\,MarginV=100'"
     )
     audio_filter = (
         "[1:a]volume=1[voice];[2:a]volume=0.8[music];[3:a]volume=0.7[effects];"
@@ -280,7 +282,7 @@ def validate_video(
     video_path: Path,
     ffprobe: str = "ffprobe",
     runner: Runner = subprocess.run,
-    max_duration: float = 600,
+    max_duration: float = 900,
     ffmpeg: str = "ffmpeg",
 ) -> dict[str, Any]:
     if not video_path.is_file() or video_path.stat().st_size == 0:

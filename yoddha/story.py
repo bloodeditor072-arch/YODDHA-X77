@@ -1,5 +1,6 @@
 import json
 import re
+import random
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -9,6 +10,17 @@ from yoddha.http_client import request_json
 
 
 def generate_story(base_url: str, api_key: str, model: str, category: str, topic: str | None = None) -> dict[str, Any]:
+
+    # ANIMAL_CHARACTER_SYSTEM_V1
+    animals = [
+        "white lion", "rhesus monkey", "Bengal tiger",
+        "red panda", "Asian elephant", "snow leopard",
+        "Himalayan black bear", "red fox", "rabbit",
+        "wolf", "deer", "leopard", "giant panda",
+        "raccoon", "horse", "golden eagle"
+    ]
+    animal = random.choice(animals)
+
     response = request_json(
         "POST",
         f"{base_url}/chat/completions",
@@ -16,7 +28,7 @@ def generate_story(base_url: str, api_key: str, model: str, category: str, topic
         body={
             "model": model,
             "temperature": 0.8,
-            "max_tokens": 4096,
+            "max_tokens": 8192,
             "messages": [
                 {
                     "role": "system",
@@ -25,7 +37,7 @@ def generate_story(base_url: str, api_key: str, model: str, category: str, topic
                         "मनोरञ्जक नेपाली कथा देवनागरी लिपिमा लेख्नुहोस्। "
                         "कथा र narration पूर्ण रूपमा नेपाली भाषामा हुनुपर्छ। "
                         "अंग्रेजी शब्द narration मा प्रयोग नगर्नुहोस्। "
-                        "कथा ४ देखि ५ मिनेटमा सुनाउन मिल्ने लामो हुनुपर्छ। Narration करिब ४५० देखि ५५० नेपाली शब्दको हुनुपर्छ। "
+                        "कथा ८ देखि १० मिनेटमा सुनाउन मिल्ने विस्तृत र पूर्ण हुनुपर्छ। Narration करिब ९५० देखि ११०० नेपाली शब्दको हुनुपर्छ। "
                         "कथामा स्पष्ट सुरुवात, समस्या वा रोचक घटना, उत्कर्ष र "
                         "सन्तोषजनक अन्त्य हुनुपर्छ। पात्रको नाम, उमेर, सम्बन्ध र "
                         "घटनाक्रम सुरुदेखि अन्त्यसम्म मिल्नुपर्छ। बालबालिकालाई "
@@ -37,7 +49,18 @@ def generate_story(base_url: str, api_key: str, model: str, category: str, topic
                         "केवल valid JSON दिनुहोस्, Markdown code fence नदिनुहोस्। "
                         "JSON संरचना: "
                         '{"title":"नेपाली शीर्षक","narration":"नेपाली कथा","scenes":[{"description":"English visual description"}]}। '
-                        "कथाको घटनाक्रमअनुसार १२ देखि १८ वटा छोटा English scene descriptions दिनुहोस्। "
+                        f"यस कथाको मुख्य जनावर पात्र {animal} हुनेछ। "
+                            "कथाको मुख्य पात्र जनावर नै हुनुपर्छ। "
+                            "हरेक scene मा त्यही जनावर प्रयोग गर्नुहोस्। "
+                            "उसको अनुहार, आँखाको रङ, शरीर, फर, उचाइ, कपडा र accessories "
+                            "सबै दृश्यमा समान राख्नुहोस्। "
+                            "हरेक scene description मा मुख्य जनावरको पूरा visual identity "
+                            "दोहोऱ्याएर लेख्नुहोस्। "
+                            "Photorealistic cinematic 3D animated movie quality, "
+                            "detailed realistic fur, expressive eyes, natural lighting, "
+                            "professional character design र vertical composition वर्णन गर्नुहोस्। "
+                            "कथाअनुसार अन्य जनावर पात्र पनि थप्न सकिन्छ। "
+                            + "१२ देखि १८ वटा English scene descriptions दिनुहोस्। "
                         "हरेक दृश्य narration सँग मिल्नुपर्छ। कथा छोट्याएर समाप्त नगर्नुहोस् र सबै दृश्यमा कथाको क्रम कायम राख्नुहोस्।"
                     )
                     ),
@@ -100,6 +123,7 @@ def generate_story(base_url: str, api_key: str, model: str, category: str, topic
         "id": str(uuid.uuid4()),
         "created_at": datetime.now(timezone.utc).isoformat(),
         "category": category,
+        "animal": animal,
         "title": title.strip(),
         "narration": narration.strip(),
         "scenes": normalized_scenes,
