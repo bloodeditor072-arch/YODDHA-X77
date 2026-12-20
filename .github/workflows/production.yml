@@ -25,9 +25,8 @@ jobs:
     timeout-minutes: 90
 
     env:
-      # Publishing is manual only and requires both independent opt-ins.
-      # Scheduled executions always render without publishing.
-      PUBLISH: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish }}
+      # Daily scheduled runs publish; manual runs require publish=true.
+      PUBLISH: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish)) }}
 
     steps:
       - name: Checkout repository
