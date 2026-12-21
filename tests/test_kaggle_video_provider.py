@@ -53,7 +53,7 @@ def test_provider_versions_current_worker_dataset_before_kernel_push(monkeypatch
     }
     outputs = provider.generate(story, tmp_path / "output")
 
-    worker_version = next(i for i, call in enumerate(calls) if call[:2] == ["datasets", "version"] and ".kaggle-worker-dataset" in call)
+    worker_version = next(i for i, call in enumerate(calls) if call[:2] == ["datasets", "version"] and any(".kaggle-worker-dataset" in arg for arg in call))
     kernel_push = next(i for i, call in enumerate(calls) if call[:2] == ["kernels", "push"])
     assert worker_version < kernel_push
     uploaded_worker = tmp_path / "output/.kaggle-worker-dataset/worker.py"
