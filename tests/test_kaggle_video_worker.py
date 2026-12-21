@@ -50,3 +50,15 @@ def test_mp4_validation_rejects_container_without_video_stream(monkeypatch, tmp_
     monkeypatch.setattr(worker.subprocess, "run", lambda *args, **kwargs: Result())
     with pytest.raises(RuntimeError, match="no video stream"):
         worker.validate_mp4(path)
+
+
+def test_prompt_requests_realistic_3d_animation_not_live_action_or_stills():
+    prompt = worker.build_prompt({"description": "walks through a Nepali village"}, IDENTITY).lower()
+    assert "3d animated feature-film" in prompt
+    assert "smooth continuous character motion" in prompt
+    assert "no slideshow" in prompt
+    assert "not animation" not in prompt
+
+
+def test_full_generation_uses_multi_second_motion_clips():
+    assert worker.FRAMES >= worker.FPS * 5
