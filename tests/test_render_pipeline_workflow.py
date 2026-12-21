@@ -704,3 +704,17 @@ def test_youtube_short_description_adds_shorts_hashtags():
     }, is_short=True)
     assert "#Shorts" in description
     assert "#YouTubeShorts" in description
+
+
+def test_channel_intro_and_spoken_like_share_subscribe_outro_are_added_once():
+    story = {"narration": "उसले आमाको पुरानो चिठी भेट्टायो। त्यसपछि कथा अघि बढ्यो।"}
+    pipeline._add_channel_open_close(story)
+    narration = story["narration"]
+    assert narration.startswith("उसले आमाको पुरानो चिठी भेट्टायो।")
+    assert "YODDHA-X77—जहाँ हरेक कथाले मन छुन्छ" in narration
+    assert "Like गर्नुहोस्" in narration
+    assert "Share गर्नुहोस्" in narration
+    assert "Subscribe गर्न नभुल्नुहोला" in narration
+    assert "\\n\\n" not in narration
+    pipeline._add_channel_open_close(story)
+    assert narration == story["narration"]
