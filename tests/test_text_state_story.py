@@ -181,7 +181,7 @@ def test_empty_action_variables_use_provider_defaults():
     assert settings.openai_base_url == "https://api.openai.com/v1"
     assert settings.openai_model == "gpt-4o-mini"
     assert settings.tiktok_privacy_level == "SELF_ONLY"
-    assert settings.youtube_privacy_status == "public"
+    assert settings.youtube_privacy_status == "private"
 
 
 def test_production_rejects_non_tls_remote_endpoints_and_credentials():
