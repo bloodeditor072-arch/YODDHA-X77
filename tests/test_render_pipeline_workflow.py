@@ -562,17 +562,20 @@ def test_duplicate_story_is_rejected_before_voice_images_or_render(monkeypatch, 
 
 
 
-def test_workflow_has_guarded_daily_production():
+def test_workflow_has_guarded_manual_free_only_production():
     workflow = Path(".github/workflows/production.yml").read_text(encoding="utf-8")
     assert "workflow_dispatch:" in workflow
     assert 'cron: "0 23 * * *"' in workflow
+    assert "free_only:" in workflow
+    assert "allow_paid_compute:" in workflow
+    assert "default: false" in workflow
+    assert "inputs.free_only == true || inputs.allow_paid_compute == true" in workflow
+    assert "STORY_PROVIDER: ${{ inputs.free_only == true && 'offline' || 'api' }}" in workflow
     assert "github.ref == 'refs/heads/main'" in workflow
     assert "github.event_name == 'workflow_dispatch' && inputs.publish" in workflow
-    assert "github.event_name == 'schedule'" in workflow
     assert "YOUTUBE_PRIVACY_STATUS: public" in workflow
-    assert "github.event_name == 'schedule'" in workflow
     assert "vars.ENABLE_REAL_PUBLISHING" not in workflow
-    assert "contains(github.event.head_commit.message, '[gpu-render]')" in workflow
+    assert "github.event_name == 'schedule' && inputs.publish" not in workflow
 
 
 def test_video_validation_enforces_long_form_minimum_duration(tmp_path):
