@@ -1055,7 +1055,7 @@ def _create_video_thumbnail(settings, story, video_paths, story_directory, story
         raise PipelineError("YouTube thumbnail extraction failed or produced an empty image")
     story["thumbnail"] = str(destination)
     story_file.write_text(
-        json.dumps(story, ensure_ascii=False, indent=2) + "\\n",
+        json.dumps(story, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
 
