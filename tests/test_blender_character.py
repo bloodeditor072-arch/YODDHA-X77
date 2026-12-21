@@ -2,6 +2,8 @@
 import ast
 from pathlib import Path
 
+from yoddha.config import Settings
+
 
 def test_blender_character_builder_contains_rig_walk_and_audio_lipsync():
     source = Path("blender/yoddha_character.py").read_text(encoding="utf-8")
@@ -12,3 +14,11 @@ def test_blender_character_builder_contains_rig_walk_and_audio_lipsync():
     assert "keyframe_insert" in source
     assert "Lip-sync" in source
     assert "YODDHA_CharacterRig" in source
+
+
+def test_youtube_privacy_defaults_to_private():
+    assert Settings.from_env({}).youtube_privacy_status == "private"
+
+
+def test_youtube_privacy_can_be_explicitly_overridden():
+    assert Settings.from_env({"YOUTUBE_PRIVACY_STATUS": "unlisted"}).youtube_privacy_status == "unlisted"
