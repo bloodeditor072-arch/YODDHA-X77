@@ -1,1 +1,0 @@
-One-time request for a full 8–10 minute Wan2.1 GPU render on the audit branch. This run is private and non-publishing: the workflow publishing gate remains disabled on this branch. Remove this marker after the run has been inspected.
