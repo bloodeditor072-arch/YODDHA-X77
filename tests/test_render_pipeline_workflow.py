@@ -196,8 +196,8 @@ def test_video_validation_rejects_wrong_dimensions(tmp_path):
             {
                 "codec_type": "video",
                 "codec_name": "h264",
-                "width": 1920,
-                "height": 1080,
+                "width": 1080,
+                "height": 1920,
                 "avg_frame_rate": "30/1",
                 "duration": "30.0",
             },
