@@ -49,8 +49,8 @@ def _validate_story(story: dict[str, Any], expected_animal: str, expected_charac
     narration = story.get("narration")
     if not isinstance(narration, str) or not narration.strip():
         problems.append("narration is missing")
-    elif not 950 <= len(narration.split()) <= 1100:
-        problems.append(f"narration has {len(narration.split())} words; required range is 950–1100")
+    elif not 1200 <= len(narration.split()) <= 1400:
+        problems.append(f"narration has {len(narration.split())} words; required range is 1200–1400")
     animal = story.get("animal")
     if not isinstance(animal, str) or not animal.strip():
         problems.append("animal protagonist is missing")
@@ -106,7 +106,7 @@ def generate_story(base_url: str, api_key: str, model: str, category: str, topic
                 {
                     "role": "system",
                     "content": ("You are an experienced Nepali screenwriter creating realistic human-life social dramas starring anthropomorphic animal people. Return only valid JSON. "
-                        "The title and a complete 950–1100 word narration must be in Nepali Devanagari; write in नेपाली देवनागरीमा. "
+                        "The title and a complete 1200–1400 word narration must be in Nepali Devanagari; write in नेपाली देवनागरीमा. "
                         "The animal characters live like ordinary people in modern Nepali society: families, marriage, children, school, jobs, offices, shops, hospitals, rent, debt, business, friendship, relationships, responsibility and money problems. "
                         "Write a grounded cinematic drama with believable dialogue, emotional conflict, meaningful choices, consequences and a realistic resolution. "
                         "This is NOT an animal fable, jungle adventure, wildlife rescue, forest story, fairy tale or moral lesson for animals. No wild-animal behavior, magical powers or environmental rescue plots. "
