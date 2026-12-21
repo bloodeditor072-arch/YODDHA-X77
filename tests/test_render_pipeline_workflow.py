@@ -441,6 +441,7 @@ def test_production_pipeline_builds_nepali_story_and_persists_history(monkeypatc
         pipeline, "edge_voice",
         lambda text, destination: destination.write_bytes(b"voice"),
     )
+    monkeypatch.setattr(pipeline, "media_duration", lambda *args, **kwargs: 480.0)
 
     def make_image(description, destination, ffmpeg="ffmpeg", index=0):
         destination.write_bytes(b"image")
@@ -491,7 +492,7 @@ def test_pipeline_uses_local_shutter_with_registered_character_prompt(monkeypatc
     monkeypatch.setattr(pipeline, "validate_video", lambda *args, **kwargs: {"duration": 30})
     result = pipeline.run_pipeline(settings)
     assert result["status"] == "validated"
-    assert len(generated) == 1
+    assert len(generated) == 96
     prompt, clip = generated[0]
     assert str(tmp_path / "output/shutter-story/scene-001.mp4") == str(clip)
     for value in identity.values():
