@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 class KaggleWanVideoProvider:
-    def __init__(self, project_root: Path | None = None, timeout_seconds: int = 75 * 60):
+    def __init__(self, project_root: Path | None = None, timeout_seconds: int = 345 * 60):
         self.root = (project_root or Path.cwd()).resolve()
         self.timeout_seconds = timeout_seconds
         self.kernel_id = os.environ.get("YODDHA_KAGGLE_KERNEL", "sandysharma1/yoddha-x77-animal-scene-generator")
