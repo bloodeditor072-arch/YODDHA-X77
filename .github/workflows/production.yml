@@ -29,7 +29,7 @@ jobs:
     timeout-minutes: 360
 
     env:
-      # Publishing stays disabled until the repository variable ENABLE_REAL_PUBLISHING is explicitly set to true.
+      # Public publishing requires ENABLE_REAL_PUBLISHING=true and valid YouTube OAuth secrets.
       PUBLISH: ${{ github.ref == 'refs/heads/main' && vars.ENABLE_REAL_PUBLISHING == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish)) }}
 
     steps:
@@ -102,7 +102,7 @@ jobs:
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           YOUTUBE_CLIENT_SECRETS: .credentials/youtube-client-secrets.json
           YOUTUBE_TOKEN: .credentials/youtube-token.json
-          YOUTUBE_PRIVACY_STATUS: private
+          YOUTUBE_PRIVACY_STATUS: public
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
           KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
           VIDEO_PROVIDER: kaggle
