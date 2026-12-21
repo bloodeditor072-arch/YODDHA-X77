@@ -1272,6 +1272,12 @@ def run_pipeline(settings: Settings, publish=False):
             "published": False,
         }
 
+    if settings.image_fallback == "stock":
+        raise PipelineError(
+            "Stock footage fallback is disabled by the YODDHA-X77 AI-only policy. "
+            "Configure a supported AI video provider; never substitute downloaded footage."
+        )
+
     settings.require_production_credentials()
 
     store = StateStore(settings.state_directory)
