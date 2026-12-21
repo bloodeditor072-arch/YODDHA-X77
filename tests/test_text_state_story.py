@@ -231,7 +231,7 @@ def test_ai_motion_shot_expansion_requires_exact_unique_action_shots(monkeypatch
         "personality": "kind",
     }
     scenes = [
-        {"description": f"Mina the Cat completes story action number {i} in a Nepali home, camera framing and soft light."}
+        {"description": f"Mina the Cat completes a distinct family story action number {i} inside a Nepali home, camera framing shows the movement clearly, warm window light illuminates the scene."}
         for i in range(1, 5)
     ]
     response = {
@@ -257,7 +257,7 @@ def test_ai_motion_shot_expansion_rejects_duplicate_shots(monkeypatch):
     from yoddha.story import generate_motion_scenes
 
     identity = {"name": "Mina", "species": "Cat"}
-    duplicate = "Mina the Cat walks through the village, camera follows, warm light."
+    duplicate = "Mina the Cat walks through the crowded Nepali village market carrying a small basket, camera follows her moving steps, warm afternoon light illuminates her face."
     response = {
         "choices": [{
             "message": {
