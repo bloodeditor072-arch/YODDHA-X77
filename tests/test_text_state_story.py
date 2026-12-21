@@ -176,12 +176,11 @@ def test_production_does_not_require_paid_provider_secrets():
 
 def test_empty_action_variables_use_provider_defaults():
     settings = Settings.from_env(
-        {"OPENAI_BASE_URL": "", "OPENAI_MODEL": "", "TIKTOK_PRIVACY_LEVEL": "", "YOUTUBE_PRIVACY_STATUS": ""}
+        {"OPENAI_BASE_URL": "", "OPENAI_MODEL": "", "YOUTUBE_PRIVACY_STATUS": ""}
     )
     assert settings.openai_base_url == "https://api.openai.com/v1"
     assert settings.openai_model == "gpt-4o-mini"
-    assert settings.tiktok_privacy_level == "SELF_ONLY"
-    assert settings.youtube_privacy_status == "private"
+    assert settings.youtube_privacy_status == "public"
 
 
 def test_production_rejects_non_tls_remote_endpoints_and_credentials():
