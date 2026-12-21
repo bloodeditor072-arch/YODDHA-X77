@@ -59,7 +59,7 @@ def test_srt_rejects_empty_text_and_nonpositive_duration(tmp_path):
         render.write_srt("नेपाली कथा", 0, tmp_path / "zero.srt")
 
 
-def test_render_creates_portrait_video_and_subtitles_with_ffmpeg(tmp_path):
+def test_render_creates_portrait_video_without_burned_in_subtitles(tmp_path):
     image = tmp_path / "scene.png"
     image.write_bytes(b"image")
     voice = tmp_path / "voice.wav"
@@ -87,7 +87,8 @@ def test_render_creates_portrait_video_and_subtitles_with_ffmpeg(tmp_path):
     assert output.exists()
     assert output.with_suffix(".srt").exists()
     final_command = commands[-1]
-    assert "subtitles=" in final_command[final_command.index("-vf") + 1]
+    assert "subtitles=" not in " ".join(final_command)
+    assert "-vf" not in final_command
     assert "amix=inputs=3" in final_command[final_command.index("-filter_complex") + 1]
     assert "loudnorm=I=-16" in final_command[final_command.index("-filter_complex") + 1]
 
