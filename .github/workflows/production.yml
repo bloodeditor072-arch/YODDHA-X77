@@ -64,6 +64,23 @@ jobs:
           python -m pip install -e ".[test]"
           python -m pip install kaggle six
 
+      - name: Validate real video generation credentials
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+        run: |
+          set -euo pipefail
+          missing=()
+          [[ -n "$OPENAI_API_KEY" ]] || missing+=("OPENAI_API_KEY")
+          [[ -n "$KAGGLE_USERNAME" ]] || missing+=("KAGGLE_USERNAME")
+          [[ -n "$KAGGLE_KEY" ]] || missing+=("KAGGLE_KEY")
+          if (( ${#missing[@]} )); then
+            printf 'Missing required GitHub Actions secrets: %s\\n' "${missing[*]}" >&2
+            exit 1
+          fi
+          echo "Required AI story and Kaggle GPU credentials are present."
+
       - name: Run test suite
         run: python -m pytest
 
