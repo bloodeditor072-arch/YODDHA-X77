@@ -14,7 +14,7 @@ Optional:
 - `YOUTUBE_CLIENT_SECRETS_JSON` and `YOUTUBE_TOKEN_JSON`: only for private YouTube upload after OAuth authorization.
 
 Optional repository variables:
-- `OPENAI_BASE_URL`, `OPENAI_MODEL`, `ELEVENLABS_VOICE_ID`.
+- `OPENAI_BASE_URL`, `OPENAI_MODEL`.
 - `ENABLE_REAL_PUBLISHING` must remain unset or `false` until the complete movie has been reviewed.
 
 Do not paste API tokens into source files, notebooks, commits, or chat messages.
