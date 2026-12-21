@@ -12,7 +12,8 @@ from typing import Any
 
 from yoddha.config import Settings
 from yoddha.errors import PipelineError
-from yoddha.render import render_video, validate_video
+from yoddha.render import media_duration, render_video, validate_video
+from yoddha.shot_planner import plan_motion_scenes
 from yoddha.state import StateStore
 from yoddha.text import story_fingerprint
 from yoddha.trending import fetch_trending_topics
@@ -1341,6 +1342,21 @@ def run_pipeline(settings: Settings, publish=False):
 
     voice_path = story_directory / "narration.mp3"
     edge_voice(story["narration"], voice_path)
+    voice_duration = media_duration(voice_path, settings.ffprobe)
+    if not 480 <= voice_duration <= 600:
+        raise PipelineError(
+            f"Narration audio is {voice_duration:.1f}s; long-form production requires "
+            "8–10 minutes (480–600s). Refusing to spend GPU time on an incorrectly sized story."
+        )
+    story["scenes"] = plan_motion_scenes(story["scenes"], voice_duration)
+    story_file.write_text(
+        json.dumps(story, ensure_ascii=False, indent=2) + "\\n",
+        encoding="utf-8",
+    )
+    print(
+        f"SHOT PLAN: {len(story['scenes'])} distinct AI video shots for "
+        f"{voice_duration:.1f}s narration"
+    )
 
     video_paths = []
     if settings.video_provider == "kaggle":
@@ -1406,6 +1422,7 @@ def run_pipeline(settings: Settings, publish=False):
     render_video(
         story, video_paths, voice_path, video_path,
         settings.ffmpeg, settings.ffprobe,
+        require_video_only=True,
     )
     validation = validate_video(
         video_path, settings.ffprobe, ffmpeg=settings.ffmpeg,
