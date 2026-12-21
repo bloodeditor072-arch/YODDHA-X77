@@ -25,8 +25,8 @@ jobs:
     timeout-minutes: 90
 
     env:
-      # Daily scheduled runs publish; manual runs require publish=true.
-      PUBLISH: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish)) }}
+      # Publishing stays disabled until the repository variable ENABLE_REAL_PUBLISHING is explicitly set to true.
+      PUBLISH: ${{ github.ref == 'refs/heads/main' && vars.ENABLE_REAL_PUBLISHING == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish)) }}
 
     steps:
       - name: Checkout repository
