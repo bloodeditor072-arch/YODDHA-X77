@@ -137,10 +137,10 @@ def animate_character(rig, mouth, duration, audio_path=None, fps=24):
     if envelope:
         for index, amount in enumerate(envelope):
             frame = min(scene.frame_end, 1 + round(index * 0.08 * fps))
-            mouth.scale.z = 0.02 + amount * 0.18
+            mouth.scale.z = 0.1 + amount * 1.8
             mouth.keyframe_insert(data_path="scale", frame=frame, group="Audio lip-sync")
     else:
-        for frame, amount in ((1, 0.02), (8, 0.16), (15, 0.02), (22, 0.12), (25, 0.02)):
+        for frame, amount in ((1, 0.1), (8, 1.2), (15, 0.1), (22, 0.9), (25, 0.1)):
             mouth.scale.z = amount
             mouth.keyframe_insert(data_path="scale", frame=frame, group="Speech preview")
 
@@ -151,21 +151,21 @@ def build_character(identity, output_dir, audio_path=None, preview=False):
     fur = make_material("Character Fur", (0.34, 0.20, 0.12))
     clothing = make_material("Traditional Nepali Clothing", (0.16, 0.27, 0.48))
     dark = make_material("Eyes and Nose", (0.025, 0.018, 0.015), 0.25)
-    add_sphere("Torso", (0, 0, 0), (0.43, 0.27, 0.58), clothing, rig, "spine")
-    add_sphere("Head", (0, 0, 0), (0.34, 0.30, 0.38), fur, rig, "head")
-    add_sphere("Left Ear", (0.22, 0, 0.30), (0.11, 0.10, 0.25), fur, rig, "head")
-    add_sphere("Right Ear", (-0.22, 0, 0.30), (0.11, 0.10, 0.25), fur, rig, "head")
-    add_sphere("Muzzle", (0, -0.25, -0.08), (0.19, 0.13, 0.12), fur, rig, "head")
-    mouth = add_sphere("Animated Mouth", (0, -0.365, -0.19), (0.10, 0.025, 0.02), dark, rig, "head")
+    add_sphere("Torso", (0, 0, 1.35), (0.43, 0.27, 0.58), clothing, rig, "spine")
+    add_sphere("Head", (0, 0, 2.0), (0.34, 0.30, 0.38), fur, rig, "head")
+    add_sphere("Left Ear", (0.22, 0, 2.30), (0.11, 0.10, 0.25), fur, rig, "head")
+    add_sphere("Right Ear", (-0.22, 0, 2.30), (0.11, 0.10, 0.25), fur, rig, "head")
+    add_sphere("Muzzle", (0, -0.25, 1.92), (0.19, 0.13, 0.12), fur, rig, "head")
+    mouth = add_sphere("Animated Mouth", (0, -0.365, 1.81), (0.10, 0.025, 0.02), dark, rig, "head")
     for side in (-1, 1):
-        add_sphere(f"Eye {side}", (side * 0.13, -0.265, 0.02), (0.045, 0.035, 0.05), dark, rig, "head")
-        add_sphere(f"Arm {side}", (side * 0.43, 0, -0.18), (0.14, 0.15, 0.36), fur, rig,
+        add_sphere(f"Eye {side}", (side * 0.13, -0.265, 2.02), (0.045, 0.035, 0.05), dark, rig, "head")
+        add_sphere(f"Arm {side}", (side * 0.43, 0, 1.45), (0.14, 0.15, 0.36), fur, rig,
                    "upper_arm.L" if side == 1 else "upper_arm.R")
-        add_sphere(f"Hand {side}", (side * 0.61, 0, -0.48), (0.12, 0.12, 0.13), fur, rig,
+        add_sphere(f"Hand {side}", (side * 0.61, 0, 1.12), (0.12, 0.12, 0.13), fur, rig,
                    "forearm.L" if side == 1 else "forearm.R")
-        add_sphere(f"Leg {side}", (side * 0.19, 0, -0.18), (0.17, 0.19, 0.40), clothing, rig,
+        add_sphere(f"Leg {side}", (side * 0.19, 0, 0.70), (0.17, 0.19, 0.40), clothing, rig,
                    "thigh.L" if side == 1 else "thigh.R")
-        add_sphere(f"Foot {side}", (side * 0.19, -0.08, -0.52), (0.17, 0.28, 0.12), dark, rig,
+        add_sphere(f"Foot {side}", (side * 0.19, -0.08, 0.35), (0.17, 0.28, 0.12), dark, rig,
                    "shin.L" if side == 1 else "shin.R")
     label = str(identity.get("name") or identity.get("species") or "YODDHA Character")
     bpy.ops.object.text_add(location=(0, 0.5, 2.55))
@@ -178,6 +178,31 @@ def build_character(identity, output_dir, audio_path=None, preview=False):
         with wave.open(str(audio_path), "rb") as source:
             duration = source.getnframes() / source.getframerate()
     animate_character(rig, mouth, duration, audio_path)
+
+    # Camera, floor, and soft studio lighting make the preview renderable.
+    bpy.ops.mesh.primitive_plane_add(size=200, location=(0, 0, 0))
+    floor = bpy.context.object
+    floor.name = "Studio Floor"
+    floor.data.materials.append(make_material("Floor", (0.045, 0.055, 0.075)))
+    bpy.ops.object.camera_add(location=(4.0, -7.5, 2.2))
+    camera = bpy.context.object
+    camera.name = "Character Camera"
+    camera.rotation_euler = (Vector((0, 0, 1.25)) - camera.location).to_track_quat("-Z", "Y").to_euler()
+    camera.data.lens = 52
+    bpy.context.scene.camera = camera
+    for name, location, energy, size in (
+        ("Key Light", ( -3, -4, 5), 950, 4.0),
+        ("Fill Light", (4, -2, 3), 500, 3.0),
+        ("Rim Light", (0, 3, 4), 700, 2.5),
+    ):
+        bpy.ops.object.light_add(type="AREA", location=location)
+        light = bpy.context.object
+        light.name = name
+        light.data.energy = energy
+        light.data.shape = "DISK"
+        light.data.size = size
+        light.rotation_euler = (Vector((0, 0, 1.2)) - light.location).to_track_quat("-Z", "Y").to_euler()
+
     scene = bpy.context.scene
     scene.render.engine = "BLENDER_EEVEE_NEXT"
     scene.render.resolution_x = 720
