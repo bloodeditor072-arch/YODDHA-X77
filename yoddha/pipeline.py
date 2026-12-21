@@ -1341,11 +1341,13 @@ def run_pipeline(settings: Settings, publish=False):
             story["trend_inspiration"] = selected["title"]
         print("STORY SOURCE: LOCAL OFFLINE FALLBACK")
 
-    story = _add_channel_open_close(story)
-
+    # Fingerprint the original generated narration before adding channel branding,
+    # so the same story cannot evade duplicate detection via a changed intro/outro.
     fingerprint = story_fingerprint(story["narration"])
     if store.has_story_fingerprint(fingerprint):
         raise PipelineError("Generated story duplicates previously recorded narration")
+
+    story = _add_channel_open_close(story)
 
     story_directory = settings.output_directory / story["id"]
     story_directory.mkdir(parents=True, exist_ok=True)
