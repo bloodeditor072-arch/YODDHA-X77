@@ -677,3 +677,28 @@ def test_video_thumbnail_is_extracted_as_landscape_and_saved_to_story(tmp_path, 
     assert story["thumbnail"] == str(thumbnail)
     assert "1280:720" in commands[0][commands[0].index("-vf") + 1]
     assert json.loads(story_file.read_text(encoding="utf-8"))["title"] == "नेपाली कथा"
+
+
+
+def test_youtube_description_contains_story_summary_and_hashtags():
+    description = pipeline._youtube_description({
+        "title": "आमाको अधुरो सपना",
+        "category": "भावनात्मक कथा",
+        "narration": "आमाले छोराका लागि धेरै त्याग गरिन्। छोरो वर्षौँपछि घर फर्कियो।",
+        "trend_inspiration": "आमा र छोराको बिछोड",
+    })
+    assert "आमाको अधुरो सपना" in description
+    assert "आमाले छोराका लागि" in description
+    assert "आमा र छोराको बिछोड" in description
+    assert "#NepaliStory" in description
+    assert "#YODDHAX77" in description
+
+
+def test_youtube_short_description_adds_shorts_hashtags():
+    description = pipeline._youtube_description({
+        "title": "घर फर्किएको छोरो",
+        "category": "भावनात्मक कथा",
+        "narration": "छोरो घर फर्कियो।",
+    }, is_short=True)
+    assert "#Shorts" in description
+    assert "#YouTubeShorts" in description
