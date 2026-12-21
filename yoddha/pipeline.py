@@ -1342,8 +1342,8 @@ def run_pipeline(settings: Settings, publish=False):
             ) from error
     else:
         raise PipelineError(
-            "No valid story provider configured. Set STORY_PROVIDER=offline for the no-paid-API "
-            "story engine, or configure an explicitly approved API provider."
+            "OPENAI_API_KEY is required when STORY_PROVIDER=api. Set STORY_PROVIDER=offline "
+            "to use the no-paid-API story engine, or configure an explicitly approved API provider."
         )
 
     # Fingerprint the original generated narration before adding channel branding,
