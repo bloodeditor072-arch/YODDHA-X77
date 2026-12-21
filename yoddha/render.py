@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any, Callable
 
 from yoddha.errors import PipelineError
-from yoddha.subtitles import write_srt
 
 Runner = Callable[..., subprocess.CompletedProcess]
 
@@ -232,16 +231,7 @@ def render_video(
     _write_background_music(music, duration)
     effects = work_directory / "effects.wav"
     _write_sound_effects(effects, duration, [scene_duration * index for index in range(1, len(image_paths))])
-    subtitles = output_path.with_suffix(".srt")
-    write_srt(story["narration"], duration, subtitles)
-    subtitle_path = _ffmpeg_path(subtitles)
-    subtitle_filter = (
-        f"subtitles=filename='{subtitle_path}':"
-        "force_style='FontName=Noto Sans Devanagari\\,"
-        "FontSize=22\\,PrimaryColour=&H00FFFFFF\\,"
-        "OutlineColour=&H00000000\\,BorderStyle=1\\,"
-        "Outline=2\\,Alignment=2\\,MarginV=100'"
-    )
+    # Keep the picture clean: do not burn subtitles into cinematic footage.
     audio_filter = (
         "[1:a]volume=1[voice];[2:a]volume=0.8[music];[3:a]volume=0.7[effects];"
         "[voice][music][effects]amix=inputs=3:duration=first:dropout_transition=2,"
@@ -262,8 +252,6 @@ def render_video(
             str(music),
             "-i",
             str(effects),
-            "-vf",
-            subtitle_filter,
             "-filter_complex",
             audio_filter,
             "-map",
