@@ -25,7 +25,7 @@ Do not paste API tokens into source files, notebooks, commits, or chat messages.
 1. In Google Cloud Console, create/select a project and enable **YouTube Data API v3**.
 2. Configure the OAuth consent screen. While the app is in Testing, add the Google account that owns the YouTube channel as a test user.
 3. Create an OAuth Client ID of type **Desktop app** and download its JSON file.
-4. In the repository folder on your Mac, save that download as `.credentials/client_secrets.json`. The `.credentials/` directory is ignored by Git.
+4. In the repository folder on your Mac, run `mkdir -p .credentials`, then save that download as `.credentials/client_secrets.json`. The `.credentials/` directory is ignored by Git.
 5. Install the project and run this command from the repository folder. It opens Google's consent page in your browser and writes a local token with upload/read-only scopes:
 
 ```bash
