@@ -156,3 +156,101 @@ def generate_story(base_url: str, api_key: str, model: str, category: str, topic
         "narration": narration.strip(),
         "scenes": normalized_scenes,
     }
+
+
+def generate_motion_scenes(
+    base_url: str,
+    api_key: str,
+    model: str,
+    story: dict[str, Any],
+    shot_count: int,
+) -> list[dict[str, str]]:
+    """Ask the configured AI story provider for genuinely distinct chronological film shots."""
+    if not isinstance(shot_count, int) or not 1 <= shot_count <= 120:
+        raise ValueError("shot_count must be an integer between 1 and 120")
+    narration = story.get("narration")
+    scenes = story.get("scenes")
+    character = story.get("character")
+    if not isinstance(narration, str) or not narration.strip():
+        raise ValueError("story narration is required for motion-shot expansion")
+    if not isinstance(scenes, list) or not scenes:
+        raise ValueError("original story scenes are required for motion-shot expansion")
+    if not isinstance(character, dict) or not character.get("name") or not character.get("species"):
+        raise ValueError("registered character identity is required for motion-shot expansion")
+
+    source_beats = [
+        str(item.get("description", "")).strip()
+        for item in scenes
+        if isinstance(item, dict) and str(item.get("description", "")).strip()
+    ]
+    if not source_beats:
+        raise ValueError("original story has no usable scene descriptions")
+
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "You are a feature-film storyboard director. Return only valid JSON with one key: scenes. "
+                "Create exactly the requested number of chronologically ordered, individually filmable "
+                "moving-video shots for the supplied Nepali social-drama narration. Every shot must depict "
+                "a concrete new action or story beat that advances, reacts to, or meaningfully reframes the "
+                "story. Do not merely change camera angle, zoom, framing, or lighting while repeating the "
+                "same action. Vary physical actions, interactions, props, emotional reactions, locations, "
+                "and supporting-character exchanges while preserving the original plot and chronological order. "
+                "Each description must be 25–45 English words and include the protagonist by name or species, "
+                "a visible physical action, a relevant environment or prop, camera framing, and lighting. "
+                "Do not add text, captions, subtitles, signs, logos, or watermarks to the image. "
+                "Do not introduce contradictory events or change character identity. "
+                "JSON shape: {\"scenes\":[{\"description\":\"...\"}]}."
+            ),
+        },
+        {
+            "role": "user",
+            "content": (
+                f"Create exactly {shot_count} distinct film shots.\n"
+                f"Story title: {story.get('title', '')}\n"
+                f"Protagonist: {character.get('name')} ({character.get('species')})\n"
+                f"Registered identity: {json.dumps(character, ensure_ascii=False)}\n"
+                f"Full narration in chronological order:\n{narration}\n"
+                f"Original story beats in order:\n{json.dumps(source_beats, ensure_ascii=False)}"
+            ),
+        },
+    ]
+    response = request_json(
+        "POST",
+        f"{base_url}/chat/completions",
+        headers={"Authorization": f"Bearer {api_key}"},
+        body={
+            "model": model,
+            "temperature": 0.65,
+            "max_tokens": 8192,
+            "messages": messages,
+        },
+        timeout=600,
+    )
+    expanded = _parse_story(response)
+    generated = expanded.get("scenes")
+    if not isinstance(generated, list) or len(generated) != shot_count:
+        actual = len(generated) if isinstance(generated, list) else "invalid"
+        raise ProviderError(
+            f"AI motion-shot expansion returned {actual} scenes; exactly {shot_count} are required"
+        )
+
+    normalized = []
+    fingerprints = set()
+    for index, item in enumerate(generated, 1):
+        description = item.get("description") if isinstance(item, dict) else None
+        if not isinstance(description, str) or len(description.split()) < 20:
+            raise ProviderError(f"AI motion shot {index} is missing a detailed action description")
+        if not description.isascii():
+            raise ProviderError(f"AI motion shot {index} must use English visual instructions")
+        lowered = " ".join(description.lower().split())
+        if lowered in fingerprints:
+            raise ProviderError(f"AI motion shot {index} duplicates another shot")
+        fingerprints.add(lowered)
+        if character["name"].lower() not in lowered and character["species"].lower() not in lowered:
+            raise ProviderError(f"AI motion shot {index} omits the registered protagonist")
+        if "camera" not in lowered or "light" not in lowered:
+            raise ProviderError(f"AI motion shot {index} omits camera framing or lighting")
+        normalized.append({"description": description.strip()})
+    return normalized
