@@ -2,7 +2,7 @@ import re
 
 KEYWORDS = {
     "comedy": ["comedy", "funny", "comedy story", "जोक", "हास्य", "हँस"],
-    "emotional": ["emotional", "heart touching", "आमा", "बुबा", "परिवार"],
+    "emotional": ["emotional", "heart touching", "heartbreaking", "tear jerking", "sad story", "sad", "दुःख", "दुखद", "रुवाउने", "बिछोड", "त्याग", "बलिदान", "गरिबी", "संघर्ष", "आमा", "बुबा", "परिवार", "माया"],
     "horror": ["horror", "ghost", "भूत", "डर", "रहस्य", "mystery"],
     "ai_animals": ["animal", "cat", "dog", "monkey", "जनावर", "बाँदर"],
     "love_family": ["love story", "relationship", "wedding", "बिहे", "प्रेम"],
