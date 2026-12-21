@@ -1185,7 +1185,7 @@ def _publish_youtube_shorts(settings, store, story, video_path):
 
 
 def _generate_long_ai_story(settings, story_style, story_topic):
-    minimum_words = 900
+    minimum_words = 1200
     last_word_count = 0
 
     for attempt in range(3):
@@ -1193,7 +1193,7 @@ def _generate_long_ai_story(settings, story_style, story_topic):
         if attempt > 0:
             feedback = (
                 f" अघिल्लो प्रयासमा कथा {last_word_count} शब्दको मात्र भयो। "
-                "यसपटक कम्तीमा ९५० देखि ११०० नेपाली शब्द लेख्नुहोस्। "
+                "यसपटक कम्तीमा १२०० देखि १४०० नेपाली शब्द लेख्नुहोस्। "
                 "घटना, संवाद, पात्र र अन्त्य विस्तार गर्नुहोस्।"
             )
             topic = (story_topic or "मौलिक नेपाली कथा") + feedback
@@ -1408,7 +1408,8 @@ def run_pipeline(settings: Settings, publish=False):
         settings.ffmpeg, settings.ffprobe,
     )
     validation = validate_video(
-        video_path, settings.ffprobe, ffmpeg=settings.ffmpeg
+        video_path, settings.ffprobe, ffmpeg=settings.ffmpeg,
+        min_duration=480, max_duration=600,
     )
 
     store.record_story({
