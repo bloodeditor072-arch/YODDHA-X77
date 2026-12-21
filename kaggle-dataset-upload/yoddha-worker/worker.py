@@ -116,6 +116,7 @@ def run(story_path: Path = STORY, output_dir: Path = ROOT, test_mode: bool | Non
             pipe.vae.enable_slicing()
     generated: list[Path] = []
     for index, scene in enumerate(selected, 1):
+        scene_started = time.monotonic()
         key = f"scene-{index:03}"
         destination = output_dir / f"{key}.mp4"
         prompt = build_prompt(scene, identity)
@@ -147,7 +148,14 @@ def run(story_path: Path = STORY, output_dir: Path = ROOT, test_mode: bool | Non
         manifest.update({"model": MODEL_ID, "width": WIDTH, "height": HEIGHT, "fps": FPS, "frames": frames_count, "steps": steps, "test_mode": active_test})
         manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         generated.append(destination)
-        print(f"VALIDATED: {destination} ({metadata.get('format', {}).get('duration', '?')} sec)")
+        print(
+            f"VALIDATED: {destination} "
+            f"({metadata.get('format', {}).get('duration', '?')} sec; "
+            f"{time.monotonic() - scene_started:.1f}s generation)"
+        )
+        del result
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
     print(f"GENERATION_DURATION_SECONDS: {time.monotonic() - started:.1f}")
     print("OUTPUT_PATHS:")
     for path in generated:
