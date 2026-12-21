@@ -190,11 +190,11 @@ def render_video(
         command += [
             "-frames:v", str(clip_frames),
             "-vf",
-            ("scale=1200:2134:force_original_aspect_ratio=increase,crop=1200:2134,"
+            ("scale=2134:1200:force_original_aspect_ratio=increase,crop=2134:1200,"
              "zoompan=z='min(zoom+0.0005,1.12)':x='iw/2-(iw/zoom/2)+sin(on/45)*18':"
-             "y='ih/2-(ih/zoom/2)+cos(on/60)*18':d=1:s=1080x1920:fps=30,format=yuv420p"
+             "y='ih/2-(ih/zoom/2)+cos(on/60)*18':d=1:s=1920x1080:fps=30,format=yuv420p"
              if not is_video else
-             "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,format=yuv420p"),
+             "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=30,format=yuv420p"),
             "-an", "-c:v", "libx264", "-threads", "2",
             "-preset", "veryfast", "-crf", "25",
             str(clip),
@@ -334,8 +334,8 @@ def validate_video(
     audio_stream = audio_streams[0]
     if video_stream.get("codec_name") != "h264" or audio_stream.get("codec_name") != "aac":
         raise PipelineError("Rendered video must use H.264 video and AAC audio")
-    if (video_stream.get("width"), video_stream.get("height")) != (1080, 1920):
-        raise PipelineError("Rendered video must be portrait 1080x1920")
+    if (video_stream.get("width"), video_stream.get("height")) != (1920, 1080):
+        raise PipelineError("Rendered video must be landscape 1920x1080")
     if not min_duration <= duration <= max_duration:
         raise PipelineError(
             f"Rendered duration {duration:.2f}s is outside the allowed range "
