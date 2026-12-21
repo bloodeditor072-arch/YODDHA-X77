@@ -76,6 +76,16 @@ def validate_mp4(path: Path) -> dict[str, Any]:
     formats = metadata.get("format", {}).get("format_name", "")
     if "mp4" not in formats.split(",") and "mov" not in formats.split(","):
         raise RuntimeError(f"ffprobe did not identify an MP4 container for {path}")
+    try:
+        duration = float(metadata.get("format", {}).get("duration", 0))
+    except (TypeError, ValueError):
+        duration = 0
+    if not MIN_CLIP_SECONDS <= duration <= MAX_CLIP_SECONDS:
+        raise RuntimeError(
+            f"AI scene clip duration is {duration:.3f}s; expected "
+            f"{MIN_CLIP_SECONDS:.1f}-{MAX_CLIP_SECONDS:.1f}s. "
+            "Rejecting short/test clips instead of stretching or looping them."
+        )
     return metadata
 
 
