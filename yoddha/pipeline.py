@@ -1306,7 +1306,7 @@ def run_pipeline(settings: Settings, publish=False):
             story.setdefault("category", "Kaggle GPU generated")
         except (OSError, json.JSONDecodeError, ValueError) as error:
             raise PipelineError(f"Could not load Kaggle story JSON: {error}") from error
-    else:
+    elif settings.story_provider == "api":
         try:
             topics = fetch_trending_topics(30)
         except Exception as error:
