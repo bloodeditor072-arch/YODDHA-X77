@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import random
 import shutil
@@ -19,7 +20,7 @@ from yoddha.text import story_fingerprint
 from yoddha.trending import fetch_trending_topics
 from yoddha.trend_filter import filter_story_topics
 from yoddha.trend_story import generate_trend_story
-from yoddha.story import generate_story as generate_ai_story
+from yoddha.story import generate_story as generate_ai_story, generate_motion_scenes
 from yoddha.image_provider import ImageProvider, KaggleBundleProvider, identity_prompt, scene_prompt
 from yoddha.video_provider import ReplicateVideoProvider, ShutterVideoProvider
 from yoddha.kaggle_video import KaggleWanVideoProvider
@@ -1369,14 +1370,27 @@ def run_pipeline(settings: Settings, publish=False):
             f"Narration audio is {voice_duration:.1f}s; long-form production requires "
             "8–10 minutes (480–600s). Refusing to spend GPU time on an incorrectly sized story."
         )
-    story["scenes"] = plan_motion_scenes(story["scenes"], voice_duration)
+    shot_count = math.ceil(voice_duration / 5.0)
+    try:
+        story["scenes"] = generate_motion_scenes(
+            settings.openai_base_url,
+            settings.openai_api_key,
+            settings.openai_model,
+            story,
+            shot_count,
+        )
+    except Exception as error:
+        raise PipelineError(
+            "AI motion-shot expansion failed. Production is stopped; "
+            "repeating the original scene prompts with camera-only variations is forbidden."
+        ) from error
     story_file.write_text(
         json.dumps(story, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
     print(
-        f"SHOT PLAN: {len(story['scenes'])} distinct AI video shots for "
-        f"{voice_duration:.1f}s narration"
+        f"AI MOTION SHOTS: {len(story['scenes'])} distinct story-action prompts "
+        f"for {voice_duration:.1f}s narration"
     )
 
     video_paths = []

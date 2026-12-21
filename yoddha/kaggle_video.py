@@ -89,6 +89,16 @@ class KaggleWanVideoProvider:
         completed = manifest.get("completed", {})
         if len(completed) != len(scenes):
             raise RuntimeError(f"Kaggle returned {len(completed)} completed scenes for {len(scenes)} story scenes")
+        motion_scores = manifest.get("motion_scores", {})
+        if not isinstance(motion_scores, dict):
+            raise RuntimeError("Kaggle manifest is missing per-scene motion validation")
+        for index in range(1, len(scenes) + 1):
+            score = motion_scores.get(f"scene-{index:03}")
+            if not isinstance(score, (int, float)) or score < 2.0:
+                raise RuntimeError(
+                    f"Kaggle scene {index:03} has no valid motion score; "
+                    "refusing still or unverified footage"
+                )
         paths: list[Path] = []
         for index in range(1, len(scenes) + 1):
             path = output_dir / "yoddha-output" / f"scene-{index:03}.mp4"

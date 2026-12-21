@@ -82,3 +82,21 @@ def test_prompt_requests_realistic_3d_animation_not_live_action_or_stills():
 
 def test_full_generation_uses_multi_second_motion_clips():
     assert worker.FRAMES >= worker.FPS * 5
+
+
+def test_motion_validator_rejects_a_frozen_scene():
+    np = pytest.importorskip("numpy")
+    Image = pytest.importorskip("PIL.Image")
+    still = Image.fromarray(np.zeros((64, 64, 3), dtype=np.uint8))
+    with pytest.raises(RuntimeError, match="appears frozen"):
+        worker.measure_motion([still] * 81)
+
+
+def test_motion_validator_accepts_a_visibly_changing_scene():
+    np = pytest.importorskip("numpy")
+    Image = pytest.importorskip("PIL.Image")
+    frames = [
+        Image.fromarray(np.full((64, 64, 3), index * 30, dtype=np.uint8))
+        for index in range(8)
+    ]
+    assert worker.measure_motion(frames) >= 2.0

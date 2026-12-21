@@ -35,7 +35,7 @@ def test_provider_versions_current_worker_dataset_before_kernel_push(monkeypatch
             output = Path(args[-1]) / "yoddha-output"
             output.mkdir(parents=True)
             (output / "manifest.json").write_text(
-                json.dumps({"test_mode": False, "completed": {"scene-001": "abc"}}),
+                json.dumps({"test_mode": False, "completed": {"scene-001": "abc"}, "motion_scores": {"scene-001": 8.5}}),
                 encoding="utf-8",
             )
             (output / "scene-001.mp4").write_bytes(b"x" * 2048)
@@ -91,7 +91,7 @@ def test_provider_rejects_short_test_scene_before_render(monkeypatch, tmp_path):
             output = Path(args[-1]) / "yoddha-output"
             output.mkdir(parents=True)
             (output / "manifest.json").write_text(
-                json.dumps({"test_mode": False, "completed": {"scene-001": "abc"}}),
+                json.dumps({"test_mode": False, "completed": {"scene-001": "abc"}, "motion_scores": {"scene-001": 8.5}}),
                 encoding="utf-8",
             )
             (output / "scene-001.mp4").write_bytes(b"x" * 2048)

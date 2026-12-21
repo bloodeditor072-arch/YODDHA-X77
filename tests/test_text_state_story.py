@@ -213,3 +213,69 @@ def test_settings_repr_does_not_expose_provider_tokens():
     )
     rendered = repr(settings)
     assert "test-secret" not in rendered
+
+
+def test_ai_motion_shot_expansion_requires_exact_unique_action_shots(monkeypatch):
+    from yoddha.story import generate_motion_scenes
+
+    identity = {
+        "name": "Mina",
+        "species": "Cat",
+        "gender": "female",
+        "face": "round face",
+        "fur_colors": "silver gray",
+        "body_shape": "small",
+        "clothes": "teal coat",
+        "accessories": "red scarf",
+        "voice": "soft",
+        "personality": "kind",
+    }
+    actions = [
+        "Mina the Cat carries a heavy basket of vegetables through the crowded market while a shopkeeper waves, camera tracks her from the side, warm afternoon light fills the street.",
+        "Mina the Cat kneels beside her sick mother and gently adjusts a blanket, camera frames both characters in a quiet bedroom, soft morning light enters through the window.",
+        "Mina the Cat hands a school notebook to her younger brother outside their small home, camera moves closer to their smiling faces, golden evening light warms the doorway.",
+        "Mina the Cat opens an old wooden box and discovers a family photograph, camera holds on her surprised expression, a narrow beam of window light crosses the room."
+    ]
+    scenes = [{"description": action} for action in actions]
+    response = {
+        "choices": [{
+            "message": {
+                "content": json.dumps({"scenes": scenes})
+            }
+        }]
+    }
+    monkeypatch.setattr("yoddha.story.request_json", lambda *args, **kwargs: response)
+    story = {
+        "title": "A Nepali family story",
+        "narration": "A long story about a family.",
+        "character": identity,
+        "scenes": [{"description": "Mina helps her mother in their home."}],
+    }
+    result = generate_motion_scenes("https://example.com/v1", "key", "model", story, 4)
+    assert len(result) == 4
+    assert len({item["description"] for item in result}) == 4
+
+
+def test_ai_motion_shot_expansion_rejects_duplicate_shots(monkeypatch):
+    from yoddha.story import generate_motion_scenes
+
+    identity = {"name": "Mina", "species": "Cat"}
+    duplicate = "Mina the Cat walks through the crowded Nepali village market carrying a small basket, camera follows her moving steps, warm afternoon light illuminates her face."
+    response = {
+        "choices": [{
+            "message": {
+                "content": json.dumps({
+                    "scenes": [{"description": duplicate}, {"description": duplicate}]
+                })
+            }
+        }]
+    }
+    monkeypatch.setattr("yoddha.story.request_json", lambda *args, **kwargs: response)
+    story = {
+        "title": "Story",
+        "narration": "Story narration.",
+        "character": identity,
+        "scenes": [{"description": "Mina walks home."}],
+    }
+    with pytest.raises(ProviderError, match="duplicates or closely paraphrases another shot"):
+        generate_motion_scenes("https://example.com/v1", "key", "model", story, 2)
