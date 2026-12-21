@@ -22,11 +22,13 @@ def test_provider_versions_current_worker_dataset_before_kernel_push(monkeypatch
     monkeypatch.setenv("KAGGLE_KEY", "test-key")
 
     calls = []
+    statuses = iter(["INCOMPLETE", "COMPLETE"])
+    monkeypatch.setattr("yoddha.kaggle_video.time.sleep", lambda seconds: None)
 
     def fake_command(self, args, timeout=1800):
         calls.append(list(args))
         if args[:2] == ["kernels", "status"]:
-            return "COMPLETE"
+            return next(statuses)
         if args[:2] == ["kernels", "output"]:
             output = Path(args[-1]) / "yoddha-output"
             output.mkdir(parents=True)
@@ -56,6 +58,7 @@ def test_provider_versions_current_worker_dataset_before_kernel_push(monkeypatch
     worker_version = next(i for i, call in enumerate(calls) if call[:2] == ["datasets", "version"] and any(".kaggle-worker-dataset" in arg for arg in call))
     kernel_push = next(i for i, call in enumerate(calls) if call[:2] == ["kernels", "push"])
     assert worker_version < kernel_push
+    assert sum(call[:2] == ["kernels", "status"] for call in calls) == 2
     uploaded_worker = tmp_path / "output/.kaggle-worker-dataset/worker.py"
     assert uploaded_worker.read_text(encoding="utf-8") == current_worker.read_text(encoding="utf-8")
     assert len(outputs) == 1 and outputs[0].is_file()
