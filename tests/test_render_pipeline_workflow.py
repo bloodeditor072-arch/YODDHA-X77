@@ -92,7 +92,7 @@ def test_render_creates_portrait_video_and_subtitles_with_ffmpeg(tmp_path):
     assert "loudnorm=I=-16" in final_command[final_command.index("-filter_complex") + 1]
 
 
-def test_production_render_turns_stills_into_ken_burns_clips(tmp_path):
+def test_preview_render_turns_stills_into_ken_burns_clips(tmp_path):
     photo = tmp_path / "scene.jpg"
     photo.write_bytes(b"photo")
     voice = tmp_path / "voice.wav"
@@ -109,7 +109,7 @@ def test_production_render_turns_stills_into_ken_burns_clips(tmp_path):
         target.write_bytes(b"generated")
         return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
     render.render_video({"narration": "नेपाली कथा।"}, [photo], voice, output,
-                        runner=fake_runner, require_video_only=True)
+                        runner=fake_runner)
     still_command = next(command for command in commands if "-loop" in command)
     assert "zoompan=" in still_command[still_command.index("-vf") + 1]
     assert "1080x1920" in still_command[still_command.index("-vf") + 1]
@@ -132,7 +132,7 @@ def test_production_render_keeps_video_scene_support(tmp_path):
         return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
     render.render_video({"narration": "कथा"}, [video], voice, tmp_path / "out.mp4",
                         runner=fake_runner, require_video_only=True)
-    assert any("-stream_loop" in command for command in commands)
+    assert not any("-stream_loop" in command for command in commands)
 
 
 def test_render_rejects_missing_and_invalid_scene_inputs(tmp_path):
@@ -477,6 +477,7 @@ def test_pipeline_uses_local_shutter_with_registered_character_prompt(monkeypatc
     monkeypatch.setattr(pipeline, "fetch_trending_topics", lambda limit: [])
     monkeypatch.setattr(pipeline, "generate_local_story", lambda *args: story)
     monkeypatch.setattr(pipeline, "edge_voice", lambda text, destination: destination.write_bytes(b"voice"))
+    monkeypatch.setattr(pipeline, "media_duration", lambda *args, **kwargs: 480.0)
     generated = []
     class Provider:
         def __init__(self, executable, model, ffprobe):
@@ -590,3 +591,32 @@ def test_cli_requires_explicit_publish_flag(monkeypatch):
     )
     assert cli.main(["--publish"]) == 0
     assert observed == {"settings": settings, "publish": True}
+
+
+
+def test_production_render_rejects_still_images(tmp_path):
+    photo, voice = tmp_path / "scene.jpg", tmp_path / "voice.wav"
+    photo.write_bytes(b"photo")
+    voice.write_bytes(b"audio")
+    with pytest.raises(PipelineError, match="still images/slideshows are not accepted"):
+        render.render_video(
+            {"narration": "कथा"}, [photo], voice, tmp_path / "out.mp4",
+            require_video_only=True,
+        )
+
+
+def test_motion_shot_planner_creates_enough_unique_prompts():
+    from yoddha.shot_planner import plan_motion_scenes
+
+    base = [{"description": f"Nepali village story beat {index}"} for index in range(12)]
+    shots = plan_motion_scenes(base, narration_seconds=480)
+    assert len(shots) == 96
+    assert len({shot["description"] for shot in shots}) == 96
+    assert all("Distinct shot" in shot["description"] for shot in shots)
+
+
+def test_motion_shot_planner_rejects_invalid_duration():
+    from yoddha.shot_planner import plan_motion_scenes
+
+    with pytest.raises(ValueError, match="positive finite"):
+        plan_motion_scenes([{"description": "Nepali village"}], 0)
