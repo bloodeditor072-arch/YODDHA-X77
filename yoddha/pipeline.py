@@ -1258,19 +1258,15 @@ def run_pipeline(settings: Settings, publish=False):
             topics = []
 
         matches = filter_story_topics(topics)
-        selected = random.choice(matches) if matches else None
+        emotional_matches = [item for item in matches if item.get("story_style") == "emotional"]
+        selected = random.choice(emotional_matches) if emotional_matches else None
 
     if settings.image_provider == "kaggle":
         pass
     elif settings.openai_api_key.strip():
-        story_style = (
-            selected["story_style"]
-            if selected
-            else random.choice((
-                "comedy", "emotional", "horror",
-                "ai_animals", "love_family", "moral"
-            ))
-        )
+        # Channel editorial direction: original tear-jerking family/social dramas only.
+        # Use a matching emotional trend when available; never switch to unrelated genres.
+        story_style = "emotional"
         story_topic = selected["title"] if selected else None
 
         try:
