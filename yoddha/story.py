@@ -220,7 +220,7 @@ def generate_motion_scenes(
     response = request_json(
         "POST",
         f"{base_url}/chat/completions",
-        headers={"Authorization": f"Bearer {api_key}"},
+        headers={"Authorization": f"Bearer {api_key}", "User-Agent": "YODDHA-X77/1.0 (AI story production)"},
         body={
             "model": model,
             "temperature": 0.65,
