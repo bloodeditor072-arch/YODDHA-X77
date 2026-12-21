@@ -44,7 +44,7 @@ def test_provider_versions_current_worker_dataset_before_kernel_push(monkeypatch
         subprocess, "run",
         lambda *args, **kwargs: subprocess.CompletedProcess(
             args[0], 0,
-            stdout=json.dumps({"streams": [{"codec_type": "video", "codec_name": "h264"}]}),
+            stdout=json.dumps({"streams": [{"codec_type": "video", "codec_name": "h264"}], "format": {"duration": "5.0625"}}),
             stderr="",
         ),
     )
