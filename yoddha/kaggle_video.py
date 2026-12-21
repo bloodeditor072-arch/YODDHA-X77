@@ -62,9 +62,14 @@ class KaggleWanVideoProvider:
         while time.monotonic() < deadline:
             last_status = self._run(["kernels", "status", self.kernel_id], timeout=120)
             upper = last_status.upper()
-            if "COMPLETE" in upper:
+            status_matches = re.findall(
+                r"(?:^|[.\\s])(COMPLETE|ERROR|CANCELLED|CANCELED|FAILED)(?:$|\\s)",
+                upper,
+            )
+            terminal_status = status_matches[-1] if status_matches else ""
+            if terminal_status == "COMPLETE":
                 break
-            if any(token in upper for token in ("ERROR", "CANCEL", "FAILED")):
+            if terminal_status in {"ERROR", "CANCELLED", "CANCELED", "FAILED"}:
                 raise RuntimeError("Kaggle GPU kernel did not complete:\n" + last_status[-12000:])
             time.sleep(60)
         else:
