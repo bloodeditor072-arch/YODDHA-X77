@@ -18,6 +18,8 @@ def test_openai_compatible_http_requests_use_project_user_agent(monkeypatch):
     observed = {}
 
     class Response:
+        headers = {}
+
         def __enter__(self):
             return self
 
@@ -43,6 +45,8 @@ def test_explicit_provider_user_agent_is_preserved(monkeypatch):
     observed = {}
 
     class Response:
+        headers = {}
+
         def __enter__(self):
             return self
 
