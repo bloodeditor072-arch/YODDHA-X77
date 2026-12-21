@@ -62,3 +62,9 @@ def test_prompt_requests_realistic_3d_animation_not_live_action_or_stills():
 
 def test_full_generation_uses_multi_second_motion_clips():
     assert worker.FRAMES >= worker.FPS * 5
+
+
+def test_full_generation_uses_landscape_16_9_frames():
+    assert worker.WIDTH == 832
+    assert worker.HEIGHT == 480
+    assert worker.WIDTH > worker.HEIGHT
