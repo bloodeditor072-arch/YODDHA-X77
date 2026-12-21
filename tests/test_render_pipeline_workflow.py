@@ -442,6 +442,10 @@ def test_production_pipeline_builds_nepali_story_and_persists_history(monkeypatc
         lambda text, destination: destination.write_bytes(b"voice"),
     )
     monkeypatch.setattr(pipeline, "media_duration", lambda *args, **kwargs: 480.0)
+    monkeypatch.setattr(
+        pipeline, "_run_media",
+        lambda command: Path(command[-1]).write_bytes(b"thumbnail" * 200),
+    )
 
     def make_image(description, destination, ffmpeg="ffmpeg", index=0):
         destination.write_bytes(b"image")
@@ -479,6 +483,10 @@ def test_pipeline_uses_local_shutter_with_registered_character_prompt(monkeypatc
     monkeypatch.setattr(pipeline, "generate_local_story", lambda *args: story)
     monkeypatch.setattr(pipeline, "edge_voice", lambda text, destination: destination.write_bytes(b"voice"))
     monkeypatch.setattr(pipeline, "media_duration", lambda *args, **kwargs: 480.0)
+    monkeypatch.setattr(
+        pipeline, "_run_media",
+        lambda command: Path(command[-1]).write_bytes(b"thumbnail" * 200),
+    )
     generated = []
     class Provider:
         def __init__(self, executable, model, ffprobe):
