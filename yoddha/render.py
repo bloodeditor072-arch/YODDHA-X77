@@ -288,6 +288,7 @@ def validate_video(
     runner: Runner = subprocess.run,
     max_duration: float = 900,
     ffmpeg: str = "ffmpeg",
+    min_duration: float = 0,
 ) -> dict[str, Any]:
     if not video_path.is_file() or video_path.stat().st_size == 0:
         raise PipelineError(f"Rendered video is missing or empty: {video_path}")
@@ -323,8 +324,11 @@ def validate_video(
         raise PipelineError("Rendered video must use H.264 video and AAC audio")
     if (video_stream.get("width"), video_stream.get("height")) != (1080, 1920):
         raise PipelineError("Rendered video must be portrait 1080x1920")
-    if not 0 < duration <= max_duration:
-        raise PipelineError(f"Rendered duration {duration:.2f}s is outside the allowed range")
+    if not min_duration <= duration <= max_duration:
+        raise PipelineError(
+            f"Rendered duration {duration:.2f}s is outside the allowed range "
+            f"({min_duration:.0f}–{max_duration:.0f}s)"
+        )
     try:
         frame_rate = float(Fraction(video_stream["avg_frame_rate"]))
         audio_duration = float(audio_stream["duration"])
