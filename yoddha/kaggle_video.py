@@ -94,12 +94,22 @@ class KaggleWanVideoProvider:
             path = output_dir / "yoddha-output" / f"scene-{index:03}.mp4"
             if not path.is_file() or path.stat().st_size < 1024:
                 raise RuntimeError(f"Kaggle scene output missing or too small: {path.name}")
-            probe = subprocess.run([os.environ.get("FFPROBE", "ffprobe"), "-v", "error", "-show_entries", "stream=codec_type,codec_name,width,height", "-of", "json", str(path)], capture_output=True, text=True)
+            probe = subprocess.run([os.environ.get("FFPROBE", "ffprobe"), "-v", "error", "-show_entries", "format=duration:stream=codec_type,codec_name,width,height", "-of", "json", str(path)], capture_output=True, text=True)
             if probe.returncode:
                 raise RuntimeError(f"ffprobe rejected Kaggle output {path.name}: {probe.stderr}")
             streams = json.loads(probe.stdout).get("streams", [])
             if not any(s.get("codec_type") == "video" and s.get("codec_name") == "h264" for s in streams):
                 raise RuntimeError(f"Kaggle output is not H.264 video: {path.name}")
+            try:
+                clip_duration = float(json.loads(probe.stdout).get("format", {}).get("duration", 0))
+            except (TypeError, ValueError, json.JSONDecodeError):
+                clip_duration = 0
+            if not 4.8 <= clip_duration <= 5.5:
+                raise RuntimeError(
+                    f"Kaggle scene {path.name} is {clip_duration:.3f}s; "
+                    "expected a genuine ~5-second AI clip. Refusing to stretch, "
+                    "freeze, or loop a short/test clip."
+                )
             target = directory / path.name
             shutil.copy2(path, target)
             paths.append(target)
