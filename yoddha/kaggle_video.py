@@ -1,6 +1,6 @@
 """Orchestrate the Wan2.1 Kaggle GPU worker and validate every returned scene."""
 from __future__ import annotations
-import json, os, shutil, subprocess, time
+import json, os, re, shutil, subprocess, time
 from pathlib import Path
 from typing import Any
 
