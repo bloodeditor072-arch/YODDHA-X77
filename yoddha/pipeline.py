@@ -1341,7 +1341,9 @@ def run_pipeline(settings: Settings, publish=False):
             story["trend_inspiration"] = selected["title"]
         print("STORY SOURCE: LOCAL OFFLINE FALLBACK")
 
-    story = _add_channel_open_close(story)\n\n    fingerprint = story_fingerprint(story["narration"])
+    story = _add_channel_open_close(story)
+
+    fingerprint = story_fingerprint(story["narration"])
     if store.has_story_fingerprint(fingerprint):
         raise PipelineError("Generated story duplicates previously recorded narration")
 
