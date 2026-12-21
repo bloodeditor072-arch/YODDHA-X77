@@ -59,7 +59,7 @@ def test_srt_rejects_empty_text_and_nonpositive_duration(tmp_path):
         render.write_srt("नेपाली कथा", 0, tmp_path / "zero.srt")
 
 
-def test_render_creates_portrait_video_and_subtitles_with_ffmpeg(tmp_path):
+def test_render_creates_landscape_video_and_subtitles_with_ffmpeg(tmp_path):
     image = tmp_path / "scene.png"
     image.write_bytes(b"image")
     voice = tmp_path / "voice.wav"
@@ -112,7 +112,7 @@ def test_preview_render_turns_stills_into_ken_burns_clips(tmp_path):
                         runner=fake_runner)
     still_command = next(command for command in commands if "-loop" in command)
     assert "zoompan=" in still_command[still_command.index("-vf") + 1]
-    assert "1080x1920" in still_command[still_command.index("-vf") + 1]
+    assert "1920x1080" in still_command[still_command.index("-vf") + 1]
     assert "-frames:v" in still_command
 
 
@@ -146,7 +146,7 @@ def test_render_rejects_missing_and_invalid_scene_inputs(tmp_path):
                             runner=lambda command, **kwargs: subprocess.CompletedProcess(command, 0, stdout="5\n", stderr=""))
 
 
-def test_video_validation_requires_portrait_video_and_audio(tmp_path):
+def test_video_validation_requires_landscape_video_and_audio(tmp_path):
     video = tmp_path / "video.mp4"
     video.write_bytes(b"x" * 2048)
     metadata = {
@@ -154,8 +154,8 @@ def test_video_validation_requires_portrait_video_and_audio(tmp_path):
             {
                 "codec_type": "video",
                 "codec_name": "h264",
-                "width": 1080,
-                "height": 1920,
+                "width": 1920,
+                "height": 1080,
                 "avg_frame_rate": "30/1",
                 "duration": "30.0",
             },
@@ -217,7 +217,7 @@ def test_video_validation_rejects_wrong_dimensions(tmp_path):
         if command[0] == "ffmpeg":
             return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
         return subprocess.CompletedProcess(command, 0, stdout=json.dumps(metadata), stderr="")
-    with pytest.raises(PipelineError, match="portrait 1080x1920"):
+    with pytest.raises(PipelineError, match="landscape 1920x1080"):
         render.validate_video(video, runner=runner)
 
 
@@ -229,8 +229,8 @@ def test_video_validation_rejects_silent_audio(tmp_path):
             {
                 "codec_type": "video",
                 "codec_name": "h264",
-                "width": 1080,
-                "height": 1920,
+                "width": 1920,
+                "height": 1080,
                 "avg_frame_rate": "30/1",
                 "duration": "30.0",
             },
@@ -269,8 +269,8 @@ def test_video_validation_fails_on_decode_error(tmp_path):
             {
                 "codec_type": "video",
                 "codec_name": "h264",
-                "width": 1080,
-                "height": 1920,
+                "width": 1920,
+                "height": 1080,
                 "avg_frame_rate": "30/1",
                 "duration": "30.0",
             },
@@ -573,7 +573,7 @@ def test_video_validation_enforces_long_form_minimum_duration(tmp_path):
     video.write_bytes(b"x" * 2048)
     metadata = {
         "streams": [
-            {"codec_type": "video", "codec_name": "h264", "width": 1080, "height": 1920,
+            {"codec_type": "video", "codec_name": "h264", "width": 1920, "height": 1080,
              "avg_frame_rate": "30/1", "duration": "300.0"},
             {"codec_type": "audio", "codec_name": "aac", "sample_rate": "44100", "channels": 1,
              "duration": "300.0"},
