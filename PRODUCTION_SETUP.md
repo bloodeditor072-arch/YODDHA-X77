@@ -12,11 +12,9 @@ Add these under **Settings → Secrets and variables → Actions → Repository 
 Optional:
 - `OPENAI_API_KEY`: only if using an OpenAI-compatible story-generation endpoint.
 - `YOUTUBE_CLIENT_SECRETS_JSON` and `YOUTUBE_TOKEN_JSON`: only for private YouTube upload after OAuth authorization.
-- `TIKTOK_ACCESS_TOKEN`: only after the TikTok app and Content Posting permissions are approved.
 
 Optional repository variables:
 - `OPENAI_BASE_URL`, `OPENAI_MODEL`, `ELEVENLABS_VOICE_ID`.
-- `TIKTOK_PRIVACY_LEVEL` should remain `SELF_ONLY` for initial tests.
 - `ENABLE_REAL_PUBLISHING` must remain unset or `false` until the complete movie has been reviewed.
 
 Do not paste API tokens into source files, notebooks, commits, or chat messages.
@@ -35,7 +33,7 @@ Before each GPU run, the pipeline versions both datasets from the current reposi
 
 - Scheduled/manual production creates a video but does not upload unless the publishing gate is explicitly enabled.
 - Manual publishing additionally requires the workflow input `publish=true`.
-- YouTube defaults to `private`; TikTok defaults to `SELF_ONLY`.
+- YouTube defaults to `private`.
 - The command-line tool does not publish unless `--publish` is passed.
 - The production renderer rejects still images and short video clips. It never loops a 5-second clip to fake an 8–10 minute movie.
 - The narration audio must measure 480–600 seconds before GPU generation begins.
