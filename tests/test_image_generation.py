@@ -80,7 +80,7 @@ def test_offline_story_is_animal_led_and_uses_registry(monkeypatch):
     story = generate_offline_story("लोककथा")
     assert story["character"] == character_identity("Lion", "male")
     assert story["animal"] == story["character"]["species"]
-    assert 950 <= len(story["narration"].split()) <= 1100
+    assert 1200 <= len(story["narration"].split()) <= 1400
     assert any("वन" in word or "उसले" in word for word in story["narration"].split())
     assert "Aarav" in story["narration"]
     assert all(story["character"]["name"] in scene["description"] for scene in story["scenes"])
