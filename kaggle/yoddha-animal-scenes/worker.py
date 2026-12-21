@@ -24,6 +24,14 @@ FRAMES = 81
 TEST_FRAMES = 81
 TEST_STEPS = 8
 FULL_STEPS = 20
+MIN_CLIP_SECONDS = 4.8
+MAX_CLIP_SECONDS = 5.5
+
+
+def scene_seed(index: int) -> int:
+    if index < 1:
+        raise ValueError("scene index must be 1 or greater")
+    return SEED + index - 1
 
 
 def build_prompt(scene: dict[str, Any], identity: dict[str, Any]) -> str:
@@ -125,7 +133,7 @@ def run(story_path: Path = STORY, output_dir: Path = ROOT, test_mode: bool | Non
         fingerprint_payload = json.dumps({
             "model": MODEL_ID, "prompt": prompt, "test_mode": active_test,
             "width": WIDTH, "height": HEIGHT, "fps": FPS,
-            "frames": frames_count, "steps": steps, "seed": SEED,
+            "frames": frames_count, "steps": steps, "seed": scene_seed(index),
         }, sort_keys=True)
         fingerprint = hashlib.sha256(fingerprint_payload.encode()).hexdigest()
         if completed.get(key) == fingerprint and destination.is_file():
@@ -136,7 +144,7 @@ def run(story_path: Path = STORY, output_dir: Path = ROOT, test_mode: bool | Non
                 continue
             except RuntimeError:
                 pass
-        generator = torch.Generator(device="cuda").manual_seed(SEED)
+        generator = torch.Generator(device="cuda").manual_seed(scene_seed(index))
         import ftfy
         import diffusers.pipelines.wan.pipeline_wan as wan_pipeline
         wan_pipeline.ftfy = ftfy
