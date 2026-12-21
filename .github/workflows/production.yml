@@ -29,8 +29,8 @@ jobs:
     timeout-minutes: 360
 
     env:
-      # Public publishing requires ENABLE_REAL_PUBLISHING=true and valid YouTube OAuth secrets.
-      PUBLISH: ${{ github.ref == 'refs/heads/main' && vars.ENABLE_REAL_PUBLISHING == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish)) }}
+      # User approved public daily publishing: scheduled main-branch runs publish; manual runs still require explicit approval.
+      PUBLISH: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish)) }}
 
     steps:
       - name: Checkout repository
