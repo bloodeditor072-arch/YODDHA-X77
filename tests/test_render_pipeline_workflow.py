@@ -647,3 +647,25 @@ def test_production_render_rejects_short_video_instead_of_looping(tmp_path):
             {"narration": "कथा"}, [clip], voice, tmp_path / "out.mp4",
             runner=fake_runner, require_video_only=True,
         )
+
+def test_video_thumbnail_is_extracted_as_landscape_and_saved_to_story(tmp_path, monkeypatch):
+    scene = tmp_path / "scene-001.mp4"
+    scene.write_bytes(b"video" * 500)
+    story_file = tmp_path / "story.json"
+    story = {"title": "नेपाली कथा", "narration": "कथा"}
+    story_file.write_text("{}", encoding="utf-8")
+    commands = []
+
+    def fake_media(command):
+        commands.append(command)
+        Path(command[-1]).write_bytes(b"png" * 500)
+
+    monkeypatch.setattr(pipeline, "_run_media", fake_media)
+    settings = type("Settings", (), {"ffmpeg": "ffmpeg"})()
+    pipeline._create_video_thumbnail(settings, story, [scene], tmp_path, story_file)
+
+    thumbnail = tmp_path / "thumbnail.png"
+    assert thumbnail.is_file()
+    assert story["thumbnail"] == str(thumbnail)
+    assert "1280:720" in commands[0][commands[0].index("-vf") + 1]
+    assert json.loads(story_file.read_text(encoding="utf-8"))["title"] == "नेपाली कथा"
