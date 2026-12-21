@@ -345,7 +345,6 @@ def _publishing_settings(tmp_path):
             "PEXELS_API_KEY": "test-key",
             "ELEVENLABS_API_KEY": "test-key",
             "ELEVENLABS_VOICE_ID": "test-voice",
-            "TIKTOK_ACCESS_TOKEN": "test-token",
             "YOUTUBE_CLIENT_SECRETS": str(client_secrets),
             "YOUTUBE_TOKEN": str(token_file),
             "OUTPUT_DIRECTORY": str(tmp_path / "output"),
