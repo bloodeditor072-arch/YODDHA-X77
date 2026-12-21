@@ -621,14 +621,19 @@ def test_production_render_rejects_still_images(tmp_path):
         )
 
 
-def test_motion_shot_planner_creates_enough_unique_prompts():
+def test_motion_shot_planner_creates_unique_shots_for_eight_to_ten_minutes():
     from yoddha.shot_planner import plan_motion_scenes
 
     base = [{"description": f"Nepali village story beat {index}"} for index in range(12)]
-    shots = plan_motion_scenes(base, narration_seconds=480)
-    assert len(shots) == 96
-    assert len({shot["description"] for shot in shots}) == 96
-    assert all("Distinct shot" in shot["description"] for shot in shots)
+    eight_minute_shots = plan_motion_scenes(base, narration_seconds=480)
+    ten_minute_shots = plan_motion_scenes(base, narration_seconds=600)
+    assert len(eight_minute_shots) == 96
+    assert len({shot["description"] for shot in eight_minute_shots}) == 96
+    assert len(ten_minute_shots) == 120
+    assert len({shot["description"] for shot in ten_minute_shots}) == 120
+    # Returning to the same story beat must change both the acting and camera take.
+    assert eight_minute_shots[0]["description"] != eight_minute_shots[12]["description"]
+    assert all("do not reuse an earlier take" in shot["description"] for shot in eight_minute_shots)
 
 
 def test_motion_shot_planner_rejects_invalid_duration():
