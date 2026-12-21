@@ -1035,6 +1035,31 @@ def _upload_once(store, digest, platform, upload):
 
     return upload(remote_id)
 
+
+def _create_video_thumbnail(settings, story, video_paths, story_directory, story_file):
+    """Extract a landscape custom thumbnail from a real generated video scene."""
+    if story.get("thumbnail") or not video_paths:
+        return
+    source = Path(video_paths[0])
+    if not source.is_file():
+        raise PipelineError("Cannot create YouTube thumbnail: first generated scene is missing")
+    destination = story_directory / "thumbnail.png"
+    _run_media([
+        settings.ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+        "-ss", "2.5", "-i", str(source),
+        "-frames:v", "1",
+        "-vf", "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720",
+        "-q:v", "2", str(destination),
+    ])
+    if not destination.is_file() or destination.stat().st_size < 1024:
+        raise PipelineError("YouTube thumbnail extraction failed or produced an empty image")
+    story["thumbnail"] = str(destination)
+    story_file.write_text(
+        json.dumps(story, ensure_ascii=False, indent=2) + "\\n",
+        encoding="utf-8",
+    )
+
+
 def _publish_youtube(settings, store, story, video_path):
     if settings.youtube_privacy_status not in {"private", "unlisted", "public"}:
         raise PipelineError("Invalid YOUTUBE_PRIVACY_STATUS")
@@ -1379,6 +1404,8 @@ def run_pipeline(settings: Settings, publish=False):
     else:
         raise PipelineError("No scene provider is configured. For local AI moving video set VIDEO_PROVIDER=shutter (optionally SHUTTER_BIN and SHUTTER_MODEL), or use VIDEO_PROVIDER=replicate with VIDEO_API_TOKEN and VIDEO_MODEL_VERSION. Still-image options remain IMAGE_PROVIDER=kaggle or sd-webui; stock footage requires explicit IMAGE_FALLBACK=stock.")
 
+
+    _create_video_thumbnail(settings, story, video_paths, story_directory, story_file)
 
     video_path = story_directory / "final.mp4"
     render_video(
