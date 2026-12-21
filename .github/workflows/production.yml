@@ -29,8 +29,9 @@ jobs:
     timeout-minutes: 360
 
     env:
-      # Daily scheduled runs on main publish automatically. Manual runs still require the publish checkbox.
-      PUBLISH: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish)) }}
+      # Hold scheduled uploads until a complete AI movie has passed a human visual review.
+      # Publishing is available only through an explicitly approved manual dispatch.
+      PUBLISH: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish }}
 
     steps:
       - name: Checkout repository

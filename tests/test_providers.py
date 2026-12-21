@@ -14,6 +14,60 @@ from yoddha.errors import PipelineError, ProviderError
 from yoddha import elevenlabs, http_client, pexels, tiktok, youtube
 
 
+def test_openai_compatible_http_requests_use_project_user_agent(monkeypatch):
+    observed = {}
+
+    class Response:
+        headers = {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return b'{"choices": []}'
+
+    def fake_urlopen(request, timeout):
+        observed["user_agent"] = request.get_header("User-agent")
+        return Response()
+
+    monkeypatch.setattr(http_client.urllib.request, "urlopen", fake_urlopen)
+    http_client.request_json(
+        "POST", "https://api.groq.com/openai/v1/chat/completions",
+        headers={"Authorization": "Bearer test"}, body={"model": "test"},
+    )
+    assert observed["user_agent"] == "YODDHA-X77/1.0"
+
+
+def test_explicit_provider_user_agent_is_preserved(monkeypatch):
+    observed = {}
+
+    class Response:
+        headers = {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return b'{"ok": true}'
+
+    def fake_urlopen(request, timeout):
+        observed["user_agent"] = request.get_header("User-agent")
+        return Response()
+
+    monkeypatch.setattr(http_client.urllib.request, "urlopen", fake_urlopen)
+    http_client.request_json(
+        "GET", "https://example.test/health",
+        headers={"User-Agent": "Custom-App/2.0"},
+    )
+    assert observed["user_agent"] == "Custom-App/2.0"
+
+
 def test_elevenlabs_uses_multilingual_model_and_writes_audio(monkeypatch, tmp_path):
     calls = {}
 

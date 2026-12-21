@@ -22,6 +22,17 @@ SHOT_DIRECTIONS = (
     "wide closing composition; character completes the action as the camera slowly pulls back",
 )
 
+SHOT_CYCLE_BEATS = (
+    "begin the action with a visible change in posture and a purposeful first step",
+    "continue the same story beat while interacting with a meaningful nearby object",
+    "show a restrained emotional reaction, then make a clear physical decision",
+    "perform a distinct two-handed action with natural weight and follow-through",
+    "turn toward another character and communicate through expressive eye contact",
+    "move through the environment while reacting to a new story detail",
+    "pause, notice a consequence, and respond with a different readable gesture",
+    "complete the beat with a decisive action that leads into the next moment",
+)
+
 
 def plan_motion_scenes(
     scenes: list[dict[str, Any]],
@@ -49,14 +60,23 @@ def plan_motion_scenes(
     shot_count = math.ceil(narration_seconds / clip_seconds)
     planned: list[dict[str, str]] = []
     for index in range(shot_count):
-        base = descriptions[index % len(descriptions)]
-        direction = SHOT_DIRECTIONS[index % len(SHOT_DIRECTIONS)]
+        story_beat_index = index % len(descriptions)
+        cycle_index = index // len(descriptions)
+        base = descriptions[story_beat_index]
+        # Rotate camera direction on each return to a story beat; otherwise a 12-beat
+        # story would repeat the same camera/action pairing every 12 generated clips.
+        direction_index = (index + cycle_index * 5) % len(SHOT_DIRECTIONS)
+        direction = SHOT_DIRECTIONS[direction_index]
+        cycle_beat = SHOT_CYCLE_BEATS[cycle_index % len(SHOT_CYCLE_BEATS)]
         beat_number = index + 1
         planned.append({
             "description": (
-                f"{base} Distinct shot {beat_number} of {shot_count}; "
-                f"camera and acting direction: {direction}. "
-                "This is a continuous moving 3D animated film shot, not a still image."
+                f"{base} Shot {beat_number} of {shot_count}; story beat "
+                f"{story_beat_index + 1}, variation {cycle_index + 1}. "
+                f"Physical acting variation: {cycle_beat}. "
+                f"Camera and acting direction: {direction}. "
+                "Create a new continuous moving 3D animated film take with a distinct "
+                "body action and camera composition; do not reuse an earlier take."
             )
         })
     return planned

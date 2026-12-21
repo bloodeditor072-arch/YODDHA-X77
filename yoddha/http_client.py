@@ -90,7 +90,11 @@ def request_json(
     retries: int = 2,
     retry_safe: bool | None = None,
 ) -> dict[str, Any]:
-    request_headers = {"Accept": "application/json", **(headers or {})}
+    request_headers = {
+        "Accept": "application/json",
+        "User-Agent": "YODDHA-X77/1.0",
+        **(headers or {}),
+    }
     encoded_body = None
     if body is not None:
         request_headers.setdefault("Content-Type", "application/json")
@@ -127,7 +131,8 @@ def download_to_file(
             raise ProviderError("Refusing image URL outside the HTTPS host allowlist")
         opener = urllib.request.build_opener(_AllowedHostRedirectHandler(allowed_hosts))
         open_url = opener.open
-    request = urllib.request.Request(url, headers=headers or {})
+    request_headers = {"User-Agent": "YODDHA-X77/1.0", **(headers or {})}
+    request = urllib.request.Request(url, headers=request_headers)
     try:
         with open_url(request, timeout=timeout) as response:
             if allowed_hosts is not None:
