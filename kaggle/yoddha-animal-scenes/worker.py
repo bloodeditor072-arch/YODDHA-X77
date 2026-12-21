@@ -89,6 +89,33 @@ def validate_mp4(path: Path) -> dict[str, Any]:
     return metadata
 
 
+
+def measure_motion(frames: list[Any]) -> float:
+    """Measure temporal image change so a frozen still cannot pass as AI video."""
+    import numpy as np
+    from PIL import Image
+
+    if not isinstance(frames, (list, tuple)) or len(frames) < 8:
+        raise RuntimeError("AI scene has too few frames for motion validation")
+    indexes = sorted(set((0, len(frames) // 4, len(frames) // 2, (3 * len(frames)) // 4, len(frames) - 1)))
+    samples = []
+    for index in indexes:
+        frame = frames[index]
+        if not isinstance(frame, Image.Image):
+            frame = Image.fromarray(np.asarray(frame))
+        samples.append(np.asarray(frame.convert("L").resize((64, 64)), dtype=np.int16))
+    differences = [
+        float(np.mean(np.abs(samples[i] - samples[i - 1])))
+        for i in range(1, len(samples))
+    ]
+    score = float(np.mean(differences)) if differences else 0.0
+    if score < 2.0:
+        raise RuntimeError(
+            f"AI scene appears frozen or nearly static (motion score {score:.3f}); refusing slideshow-like footage"
+        )
+    return round(score, 3)
+
+
 def _write_video(frames: list[Any], destination: Path) -> None:
     """Encode generated Diffusers frames into a real H.264 MP4."""
     import imageio.v2 as imageio
@@ -160,10 +187,12 @@ def run(story_path: Path = STORY, output_dir: Path = ROOT, test_mode: bool | Non
         wan_pipeline.ftfy = ftfy
         result = pipe(prompt=prompt, height=HEIGHT, width=WIDTH, num_frames=frames_count,
                       num_inference_steps=steps, guidance_scale=5.0, generator=generator)
+        scene_motion_score = measure_motion(result.frames[0])
         _write_video(result.frames[0], destination)
         metadata = validate_mp4(destination)
         completed[key] = fingerprint
         manifest.update({"model": MODEL_ID, "width": WIDTH, "height": HEIGHT, "fps": FPS, "frames": frames_count, "steps": steps, "test_mode": active_test})
+        manifest.setdefault("motion_scores", {})[key] = scene_motion_score
         manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         generated.append(destination)
         print(
