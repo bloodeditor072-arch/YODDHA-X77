@@ -127,6 +127,10 @@ def render_video(
         suffix = source.suffix.lower()
         if suffix not in video_suffixes | image_suffixes:
             raise PipelineError(f"Scene {index} has an unsupported input type: {source}")
+        if require_video_only and suffix in image_suffixes:
+            raise PipelineError(
+                f"Production movie requires moving video for scene {index}; still images/slideshows are not accepted: {source}"
+            )
         if require_video_only and suffix in video_suffixes:
             probe = _run(
                 [
@@ -162,6 +166,13 @@ def render_video(
             raise PipelineError(f"Scene image is missing: {image}")
         clip = work_directory / f"scene-{index:03}.mp4"
         is_video = image.suffix.lower() in video_suffixes
+        if is_video:
+            source_duration = media_duration(image, ffprobe, runner)
+            if source_duration + 0.15 < scene_duration:
+                raise PipelineError(
+                    f"Scene {index + 1} is only {source_duration:.2f}s but needs "
+                    f"{scene_duration:.2f}s; refusing to loop or freeze a short clip"
+                )
         start_frame = round(index * total_frames / len(image_paths))
         end_frame = round((index + 1) * total_frames / len(image_paths))
         clip_frames = max(1, end_frame - start_frame)
@@ -171,7 +182,8 @@ def render_video(
         ]
 
         if is_video:
-            command += ["-stream_loop", "-1", "-i", str(image)]
+            # Play each generated clip once. Never loop a short clip to fake a feature-length movie.
+            command += ["-i", str(image)]
         else:
             command += ["-loop", "1", "-framerate", str(frame_rate), "-i", str(image)]
 
