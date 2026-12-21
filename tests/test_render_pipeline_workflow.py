@@ -440,6 +440,7 @@ def test_pipeline_uses_local_shutter_with_registered_character_prompt(monkeypatc
         "OUTPUT_DIRECTORY": str(tmp_path / "output"),
         "STATE_DIRECTORY": str(tmp_path / "state"),
         "VIDEO_PROVIDER": "shutter",
+        "OPENAI_API_KEY": "test-key",
     })
     identity = pipeline.generate_local_story("लोककथा")["character"]
     story = {
@@ -448,7 +449,7 @@ def test_pipeline_uses_local_shutter_with_registered_character_prompt(monkeypatc
         "character": identity, "scenes": [{"description": "crosses a mountain bridge"}],
     }
     monkeypatch.setattr(pipeline, "fetch_trending_topics", lambda limit: [])
-    monkeypatch.setattr(pipeline, "generate_local_story", lambda *args: story)
+    monkeypatch.setattr(pipeline, "_generate_long_ai_story", lambda *args: story)
     monkeypatch.setattr(pipeline, "edge_voice", lambda text, destination: destination.write_bytes(b"voice"))
     monkeypatch.setattr(pipeline, "media_duration", lambda *args, **kwargs: 480.0)
     monkeypatch.setattr(
@@ -493,10 +494,44 @@ def test_youtube_credentials_are_checked_before_story_generation(monkeypatch, tm
 
 
 
+def test_production_fails_closed_when_ai_story_provider_is_missing(monkeypatch, tmp_path):
+    settings = Settings.from_env({
+        "OUTPUT_DIRECTORY": str(tmp_path / "output"),
+        "STATE_DIRECTORY": str(tmp_path / "state"),
+    })
+    monkeypatch.setattr(pipeline, "fetch_trending_topics", lambda limit: [])
+    monkeypatch.setattr(
+        pipeline, "generate_local_story",
+        lambda *args: pytest.fail("local story fallback must never run in production"),
+    )
+    with pytest.raises(PipelineError, match="OPENAI_API_KEY is required"):
+        pipeline.run_pipeline(settings)
+
+
+def test_production_fails_closed_when_ai_story_generation_errors(monkeypatch, tmp_path):
+    settings = Settings.from_env({
+        "OUTPUT_DIRECTORY": str(tmp_path / "output"),
+        "STATE_DIRECTORY": str(tmp_path / "state"),
+        "OPENAI_API_KEY": "test-key",
+    })
+    monkeypatch.setattr(pipeline, "fetch_trending_topics", lambda limit: [])
+    monkeypatch.setattr(
+        pipeline, "_generate_long_ai_story",
+        lambda *args: (_ for _ in ()).throw(RuntimeError("provider rejected request")),
+    )
+    monkeypatch.setattr(
+        pipeline, "generate_local_story",
+        lambda *args: pytest.fail("local story fallback must never run in production"),
+    )
+    with pytest.raises(PipelineError, match="AI story generation failed"):
+        pipeline.run_pipeline(settings)
+
+
 def test_duplicate_story_is_rejected_before_voice_images_or_render(monkeypatch, tmp_path):
     settings = Settings.from_env({
         "OUTPUT_DIRECTORY": str(tmp_path / "output"),
         "STATE_DIRECTORY": str(tmp_path / "state"),
+        "OPENAI_API_KEY": "test-key",
     })
     store = pipeline.StateStore(settings.state_directory)
     narration = "गाउँमा, राम्रो कथा।"
@@ -514,9 +549,9 @@ def test_duplicate_story_is_rejected_before_voice_images_or_render(monkeypatch, 
         "scenes": [{"description": "नेपालको गाउँ"}],
     }
     monkeypatch.setattr(pipeline, "fetch_trending_topics", lambda limit: [])
-    monkeypatch.setattr(pipeline, "generate_local_story", lambda *args: story)
+    monkeypatch.setattr(pipeline, "_generate_long_ai_story", lambda *args: story)
     monkeypatch.setattr(
-        pipeline, "edge_voice",
+        pipeline, "edge_voice,
         lambda *args: pytest.fail("duplicate story must not reach voice generation"),
     )
 
