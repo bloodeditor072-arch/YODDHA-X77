@@ -621,3 +621,28 @@ def test_motion_shot_planner_rejects_invalid_duration():
 
     with pytest.raises(ValueError, match="positive finite"):
         plan_motion_scenes([{"description": "Nepali village"}], 0)
+
+
+
+def test_production_render_rejects_short_video_instead_of_looping(tmp_path):
+    clip, voice = tmp_path / "short.mp4", tmp_path / "voice.wav"
+    clip.write_bytes(b"video")
+    voice.write_bytes(b"audio")
+
+    def fake_runner(command, **kwargs):
+        if command[0] == "ffprobe" and "-select_streams" in command:
+            return subprocess.CompletedProcess(
+                command, 0,
+                stdout='{"streams":[{"codec_type":"video"}]}',
+                stderr="",
+            )
+        if command[0] == "ffprobe":
+            duration = "5\\n" if command[-1] == str(voice) else "2\\n"
+            return subprocess.CompletedProcess(command, 0, stdout=duration, stderr="")
+        return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+    with pytest.raises(PipelineError, match="refusing to loop or freeze"):
+        render.render_video(
+            {"narration": "कथा"}, [clip], voice, tmp_path / "out.mp4",
+            runner=fake_runner, require_video_only=True,
+        )
