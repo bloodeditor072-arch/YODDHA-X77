@@ -10,7 +10,12 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: "Explicitly authorize real publishing"
+        description: "Explicitly authorize real YouTube publishing"
+        required: true
+        type: boolean
+        default: false
+      allow_paid_compute:
+        description: "Allow paid API/GPU usage (leave false for free-only work)"
         required: true
         type: boolean
         default: false
@@ -24,12 +29,14 @@ concurrency:
 
 jobs:
   produce:
-    if: github.event_name != 'push' || contains(github.event.head_commit.message, '[gpu-render]')
+    # Fail closed: the current pipeline still calls a paid-compatible story API.
+    # Scheduled and push runs stay disabled until a genuinely free provider is implemented.
+    if: github.event_name == 'workflow_dispatch' && inputs.allow_paid_compute == true
     runs-on: ubuntu-latest
     timeout-minutes: 360
 
     env:
-      # Daily scheduled runs on main publish automatically. Manual runs still require the publish checkbox.
+      # Publishing is separate from the explicit paid-compute approval above.
       PUBLISH: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish)) }}
 
     steps:
