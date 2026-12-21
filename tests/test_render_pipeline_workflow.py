@@ -421,50 +421,18 @@ def test_uploaded_youtube_state_without_video_id_is_blocked(tmp_path):
 
 
 
-def test_production_pipeline_builds_nepali_story_and_persists_history(monkeypatch, tmp_path):
+def test_production_pipeline_rejects_stock_fallback(monkeypatch, tmp_path):
     settings = Settings.from_env({
         "OUTPUT_DIRECTORY": str(tmp_path / "output"),
         "STATE_DIRECTORY": str(tmp_path / "state"),
         "IMAGE_FALLBACK": "stock",
     })
-    story = {
-        "id": "story-one",
-        "created_at": "now",
-        "category": "नेपाली कथा",
-        "title": "नेपाली कथा",
-        "narration": "नेपालको एउटा गाउँमा रमाइलो कथा भयो।",
-        "scenes": [{"description": "नेपालको गाउँ"}],
-    }
-    monkeypatch.setattr(pipeline, "fetch_trending_topics", lambda limit: [])
-    monkeypatch.setattr(pipeline, "generate_local_story", lambda *args: story)
     monkeypatch.setattr(
-        pipeline, "edge_voice",
-        lambda text, destination: destination.write_bytes(b"voice"),
+        pipeline, "fetch_trending_topics",
+        lambda limit: pytest.fail("stock fallback must be rejected before story generation"),
     )
-    monkeypatch.setattr(pipeline, "media_duration", lambda *args, **kwargs: 480.0)
-    monkeypatch.setattr(
-        pipeline, "_run_media",
-        lambda command: Path(command[-1]).write_bytes(b"thumbnail" * 200),
-    )
-
-    def make_image(description, destination, ffmpeg="ffmpeg", index=0):
-        destination.write_bytes(b"image")
-
-    def render(story_data, images, voice, output, *args, **kwargs):
-        output.write_bytes(b"video")
-        return output
-
-    monkeypatch.setattr(pipeline, "_create_scene_video", lambda description, destination, api_key, index=0: destination.write_bytes(b"fake mp4 video" * 100))
-    monkeypatch.setattr(pipeline, "render_video", render)
-    monkeypatch.setattr(pipeline, "validate_video", lambda *args, **kwargs: {"duration": 30})
-
-    result = pipeline.run_pipeline(settings)
-    assert result["status"] == "validated"
-    assert result["published"] is False
-    assert (tmp_path / "state/history.json").is_file()
-    assert (tmp_path / "output/story-one/story.json").is_file()
-    assert (tmp_path / "output/story-one/scene-001.mp4").read_bytes() == b"fake mp4 video" * 100
-    assert pipeline.StateStore(settings.state_directory).history()[0]["fingerprint"]
+    with pytest.raises(PipelineError, match="Stock footage fallback is disabled"):
+        pipeline.run_pipeline(settings)
 
 
 def test_pipeline_uses_local_shutter_with_registered_character_prompt(monkeypatch, tmp_path):
