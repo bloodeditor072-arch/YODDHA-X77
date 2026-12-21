@@ -28,8 +28,6 @@ class Settings:
     video_api_url: str
     youtube_client_secrets: Path
     youtube_token: Path
-    tiktok_access_token: str = field(repr=False)
-    tiktok_privacy_level: str
     youtube_privacy_status: str
     categories: tuple[str, ...]
     output_directory: Path
@@ -84,8 +82,6 @@ class Settings:
             video_api_url=values.get("VIDEO_API_URL", "https://api.replicate.com/v1").strip(),
             youtube_client_secrets=Path(values.get("YOUTUBE_CLIENT_SECRETS", ".credentials/client_secrets.json")),
             youtube_token=Path(values.get("YOUTUBE_TOKEN", ".credentials/youtube-token.json")),
-            tiktok_access_token=values.get("TIKTOK_ACCESS_TOKEN", ""),
-            tiktok_privacy_level=values.get("TIKTOK_PRIVACY_LEVEL") or "SELF_ONLY",
             youtube_privacy_status=values.get("YOUTUBE_PRIVACY_STATUS") or "private",
             categories=categories,
             output_directory=Path(values.get("OUTPUT_DIRECTORY", "artifacts")),
