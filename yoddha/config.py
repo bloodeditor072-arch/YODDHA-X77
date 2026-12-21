@@ -86,7 +86,7 @@ class Settings:
             youtube_token=Path(values.get("YOUTUBE_TOKEN", ".credentials/youtube-token.json")),
             tiktok_access_token=values.get("TIKTOK_ACCESS_TOKEN", ""),
             tiktok_privacy_level=values.get("TIKTOK_PRIVACY_LEVEL") or "SELF_ONLY",
-            youtube_privacy_status=values.get("YOUTUBE_PRIVACY_STATUS") or "public",
+            youtube_privacy_status=values.get("YOUTUBE_PRIVACY_STATUS") or "private",
             categories=categories,
             output_directory=Path(values.get("OUTPUT_DIRECTORY", "artifacts")),
             state_directory=Path(values.get("STATE_DIRECTORY", ".state")),
