@@ -1333,19 +1333,16 @@ def run_pipeline(settings: Settings, publish=False):
             )
             print("STORY SOURCE: AI")
         except Exception as error:
-            print(
-                f"AI STORY FAILED; USING LOCAL NEPALI FALLBACK: "
-                f"{type(error).__name__}: {error}"
-            )
-            story = generate_local_story("दुःखद भावनात्मक पारिवारिक कथा")
-            print("STORY SOURCE: LOCAL FALLBACK")
+            raise PipelineError(
+                "AI story generation failed. Production is stopped; "
+                "local/offline story fallback is forbidden."
+            ) from error
 
     else:
-        fallback_category = "दुःखद भावनात्मक पारिवारिक कथा"
-        story = generate_local_story(fallback_category)
-        if selected:
-            story["trend_inspiration"] = selected["title"]
-        print("STORY SOURCE: LOCAL OFFLINE FALLBACK")
+        raise PipelineError(
+            "OPENAI_API_KEY is required for original AI story generation. "
+            "Production is stopped; local/offline story fallback is forbidden."
+        )
 
     # Fingerprint the original generated narration before adding channel branding,
     # so the same story cannot evade duplicate detection via a changed intro/outro.
