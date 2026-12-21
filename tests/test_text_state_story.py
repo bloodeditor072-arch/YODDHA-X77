@@ -230,10 +230,13 @@ def test_ai_motion_shot_expansion_requires_exact_unique_action_shots(monkeypatch
         "voice": "soft",
         "personality": "kind",
     }
-    scenes = [
-        {"description": f"Mina the Cat completes a distinct family story action number {i} inside a Nepali home, camera framing shows the movement clearly, warm window light illuminates the scene."}
-        for i in range(1, 5)
+    actions = [
+        "Mina the Cat carries a heavy basket of vegetables through the crowded market while a shopkeeper waves, camera tracks her from the side, warm afternoon light fills the street.",
+        "Mina the Cat kneels beside her sick mother and gently adjusts a blanket, camera frames both characters in a quiet bedroom, soft morning light enters through the window.",
+        "Mina the Cat hands a school notebook to her younger brother outside their small home, camera moves closer to their smiling faces, golden evening light warms the doorway.",
+        "Mina the Cat opens an old wooden box and discovers a family photograph, camera holds on her surprised expression, a narrow beam of window light crosses the room."
     ]
+    scenes = [{"description": action} for action in actions]
     response = {
         "choices": [{
             "message": {
@@ -274,5 +277,5 @@ def test_ai_motion_shot_expansion_rejects_duplicate_shots(monkeypatch):
         "character": identity,
         "scenes": [{"description": "Mina walks home."}],
     }
-    with pytest.raises(ProviderError, match="duplicates another shot"):
+    with pytest.raises(ProviderError, match="duplicates or closely paraphrases another shot"):
         generate_motion_scenes("https://example.com/v1", "key", "model", story, 2)
