@@ -1060,7 +1060,33 @@ def _create_video_thumbnail(settings, story, video_paths, story_directory, story
     )
 
 
-def _publish_youtube(settings, store, story, video_path):
+def _youtube_description(story, is_short=False):
+    """Build a complete Nepali, story-specific description with relevant hashtags."""
+    title = str(story.get("title", "नेपाली भावनात्मक कथा")).strip()
+    category = str(story.get("category", "नेपाली कथा")).strip()
+    narration = " ".join(str(story.get("narration", "")).split())
+    excerpt = narration[:1200].rsplit(" ", 1)[0] if len(narration) > 1200 else narration
+    topic = str(story.get("trend_inspiration", "")).strip()
+    lines = [
+        f"{title} — एउटा मौलिक नेपाली {category}।",
+        "",
+        excerpt or "माया, परिवार, त्याग र जीवनका भावनाले भरिएको मौलिक कथा।",
+    ]
+    if topic:
+        lines.extend(["", f"कथाको प्रेरणा: {topic}"])
+    lines.extend([
+        "",
+        "यो भिडियो मनोरञ्जन तथा कथावाचनका लागि तयार गरिएको मौलिक AI-assisted 3D animated कथा हो।",
+        "यस्तै नेपाली भावनात्मक कथाहरूका लागि YODDHA-X77 च्यानल Subscribe गर्नुहोस्।",
+        "",
+        "#NepaliStory #EmotionalStory #HeartTouchingStory #3DAnimation #NepaliKatha #YODDHAX77",
+    ])
+    if is_short:
+        lines.append("#Shorts #YouTubeShorts")
+    return "\\n".join(lines)[:5000]
+
+
+def _publish_youtube(settings, store, story, video_path, is_short=False):
     if settings.youtube_privacy_status not in {"private", "unlisted", "public"}:
         raise PipelineError("Invalid YOUTUBE_PRIVACY_STATUS")
 
@@ -1070,7 +1096,7 @@ def _publish_youtube(settings, store, story, video_path):
 
     if previous.get("status") == "uploaded" and previous.get("video_id"):
         thumbnail = Path(story.get("thumbnail", ""))
-        if thumbnail.is_file():
+        if not is_short and thumbnail.is_file():
             service = build_youtube_service(settings.youtube_client_secrets, settings.youtube_token)
             upload_youtube_thumbnail(service, previous["video_id"], thumbnail)
         return previous
@@ -1096,14 +1122,14 @@ def _publish_youtube(settings, store, story, video_path):
         service,
         video_path,
         story["title"],
-        f"{story.get('category', 'नेपाली कथा')} | मौलिक नेपाली कथा भिडियो",
+        _youtube_description(story, is_short=is_short),
         privacy_status=settings.youtube_privacy_status,
         existing_video_id=previous.get("video_id"),
         on_uploaded=remember,
     )
     store.update_upload(digest, "youtube", result)
     thumbnail = Path(story.get("thumbnail", ""))
-    if thumbnail.is_file():
+    if not is_short and thumbnail.is_file():
         upload_youtube_thumbnail(service, result["video_id"], thumbnail)
     return result
 
@@ -1163,7 +1189,7 @@ def _publish_youtube_shorts(settings, store, story, video_path):
     short_story["title"] = f"{story['title']} #Shorts"[:100]
 
     result = _publish_youtube(
-        settings, store, short_story, short_paths[0]
+        settings, store, short_story, short_paths[0], is_short=True
     )
     print(f"YOUTUBE SHORT: {result.get('status')}")
     return [{
