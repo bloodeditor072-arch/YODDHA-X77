@@ -185,14 +185,14 @@ def generate_story(category: str) -> dict:
     extra = list(expansions)
     random.shuffle(extra)
     for paragraph in extra:
-        if _word_count(narration) >= 950:
+        if _word_count(narration) >= 1200:
             break
         narration += "\n\n" + paragraph
 
-    if _word_count(narration) < 950:
-        raise ValueError("Offline human-life story did not reach the required 950 words")
+    if _word_count(narration) < 1200:
+        raise ValueError("Offline human-life story did not reach the required 1200 words")
 
-    while _word_count(narration) > 1100:
+    while _word_count(narration) > 1400:
         parts = narration.split("\n\n")
         parts.pop()
         narration = "\n\n".join(parts)
@@ -267,12 +267,12 @@ def generate_story(category: str) -> dict:
     ]
 
     index = 0
-    while _word_count(narration) < 950:
+    while _word_count(narration) < 1200:
         narration += "\n\n" + reflections[index % len(reflections)]
         index += 1
 
     # Keep a hard upper bound while preserving complete paragraphs.
-    while _word_count(narration) > 1100:
+    while _word_count(narration) > 1400:
         parts = narration.split("\n\n")
         if len(parts) <= 4:
             break
