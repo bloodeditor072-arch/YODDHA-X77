@@ -36,6 +36,24 @@ class KaggleWanVideoProvider:
         shutil.copy2(metadata_src, dataset_dir / "dataset-metadata.json")
         (dataset_dir / "story.json").write_text(json.dumps(story, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         self._run(["datasets", "version", "-p", str(dataset_dir), "-m", f"YODDHA story {story.get('id','daily')}", "--dir-mode", "zip"], timeout=1800)
+
+        # The notebook imports worker.py from a separate Kaggle dataset. Version
+        # that dataset from the exact repository worker before pushing the kernel;
+        # otherwise Kaggle silently executes an old worker copy.
+        worker_dataset = directory / ".kaggle-worker-dataset"
+        worker_dataset.mkdir(exist_ok=True)
+        worker_metadata = self.root / "kaggle-dataset-upload/yoddha-worker/dataset-metadata.json"
+        worker_source = self.root / "kaggle/yoddha-animal-scenes/worker.py"
+        if not worker_metadata.is_file() or not worker_source.is_file():
+            raise RuntimeError("Kaggle worker dataset source files are missing")
+        shutil.copy2(worker_metadata, worker_dataset / "dataset-metadata.json")
+        shutil.copy2(worker_source, worker_dataset / "worker.py")
+        self._run([
+            "datasets", "version", "-p", str(worker_dataset),
+            "-m", "YODDHA worker synchronized with repository",
+            "--dir-mode", "zip",
+        ], timeout=1800)
+
         kernel_dir = self.root / "kaggle/yoddha-animal-scenes"
         self._run(["kernels", "push", "-p", str(kernel_dir)], timeout=1800)
 
