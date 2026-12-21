@@ -85,7 +85,7 @@ def plan_motion_scenes(
         camera = CAMERA_DIRECTIONS[index % len(CAMERA_DIRECTIONS)]
         base = descriptions[scene_index]
         prompt = (
-            f"{base} {action} Use {camera}; natural cinematic light, "
+            f"{base} Distinct shot {index + 1} of {shot_count}. {action} Use {camera}; natural cinematic light, "
             "continuous believable body movement, expressive face and hands, "
             f"chronological story shot {index + 1} of {shot_count}. "
             "Keep the same registered protagonist identity and Nepal setting. "
