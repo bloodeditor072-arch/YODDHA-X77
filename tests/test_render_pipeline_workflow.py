@@ -85,7 +85,7 @@ def test_render_creates_portrait_video_without_burned_in_subtitles(tmp_path):
     )
     assert result == output
     assert output.exists()
-    assert output.with_suffix(".srt").exists()
+    assert not output.with_suffix(".srt").exists()
     final_command = commands[-1]
     assert "subtitles=" not in " ".join(final_command)
     assert "-vf" not in final_command
