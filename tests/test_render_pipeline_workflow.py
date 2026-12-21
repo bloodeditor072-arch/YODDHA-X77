@@ -310,7 +310,7 @@ def test_dry_run_never_publishes_or_calls_providers(monkeypatch, tmp_path):
         pipeline.run_pipeline(settings, publish=True)
 
 
-def test_cli_defaults_to_automatic_publication(monkeypatch):
+def test_cli_defaults_to_no_publication(monkeypatch):
     observed = {}
     settings = Settings.from_env({}, dry_run=False)
     monkeypatch.setattr(cli.Settings, "from_env", lambda dry_run=False: settings)
@@ -320,7 +320,7 @@ def test_cli_defaults_to_automatic_publication(monkeypatch):
         lambda value, publish=False: observed.update(settings=value, publish=publish) or {"status": "published"},
     )
     assert cli.main([]) == 0
-    assert observed == {"settings": settings, "publish": True}
+    assert observed == {"settings": settings, "publish": False}
     assert settings.dry_run is False
 
 
@@ -554,7 +554,7 @@ def test_workflow_has_guarded_daily_production():
     assert 'cron: "0 23 * * *"' in workflow
     assert "github.ref == 'refs/heads/main'" in workflow
     assert "github.event_name == 'workflow_dispatch' && inputs.publish" in workflow
-    assert "vars.ENABLE_REAL_PUBLISHING" not in workflow
+    assert "vars.ENABLE_REAL_PUBLISHING == 'true'" in workflow
 
 
 def test_video_validation_enforces_long_form_minimum_duration(tmp_path):
@@ -577,3 +577,16 @@ def test_video_validation_enforces_long_form_minimum_duration(tmp_path):
         return subprocess.CompletedProcess(command, 0, stdout=json.dumps(metadata), stderr="")
     with pytest.raises(PipelineError, match="outside the allowed range"):
         render.validate_video(video, runner=runner, min_duration=480, max_duration=600)
+
+
+def test_cli_requires_explicit_publish_flag(monkeypatch):
+    observed = {}
+    settings = Settings.from_env({}, dry_run=False)
+    monkeypatch.setattr(cli.Settings, "from_env", lambda dry_run=False: settings)
+    monkeypatch.setattr(
+        cli,
+        "run_pipeline",
+        lambda value, publish=False: observed.update(settings=value, publish=publish) or {"status": "validated"},
+    )
+    assert cli.main(["--publish"]) == 0
+    assert observed == {"settings": settings, "publish": True}
