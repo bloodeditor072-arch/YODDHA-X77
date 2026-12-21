@@ -34,14 +34,14 @@ concurrency:
 
 jobs:
   produce:
-    # Fail closed: the current pipeline still calls a paid-compatible story API.
-    # Scheduled and push runs stay disabled until a genuinely free provider is implemented.
+    # Production is manual-only. Free mode uses offline story planning and Kaggle's free GPU;
+    # paid mode requires a separate explicit approval input.
     if: github.event_name == 'workflow_dispatch' && (inputs.free_only == true || inputs.allow_paid_compute == true)
     runs-on: ubuntu-latest
     timeout-minutes: 360
 
     env:
-      # Publishing is separate from the explicit paid-compute approval above.
+      # Publishing remains a separate explicit opt-in; it is never enabled by a scheduled run.
       PUBLISH: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish }}
       STORY_PROVIDER: ${{ inputs.free_only == true && 'offline' || 'api' }}
 
