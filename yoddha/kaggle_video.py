@@ -1,11 +1,11 @@
 """Orchestrate the Wan2.1 Kaggle GPU worker and validate every returned scene."""
 from __future__ import annotations
-import json, os, shutil, subprocess, time
+import json, os, re, shutil, subprocess, time
 from pathlib import Path
 from typing import Any
 
 class KaggleWanVideoProvider:
-    def __init__(self, project_root: Path | None = None, timeout_seconds: int = 75 * 60):
+    def __init__(self, project_root: Path | None = None, timeout_seconds: int = 345 * 60):
         self.root = (project_root or Path.cwd()).resolve()
         self.timeout_seconds = timeout_seconds
         self.kernel_id = os.environ.get("YODDHA_KAGGLE_KERNEL", "sandysharma1/yoddha-x77-animal-scene-generator")
@@ -36,6 +36,24 @@ class KaggleWanVideoProvider:
         shutil.copy2(metadata_src, dataset_dir / "dataset-metadata.json")
         (dataset_dir / "story.json").write_text(json.dumps(story, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         self._run(["datasets", "version", "-p", str(dataset_dir), "-m", f"YODDHA story {story.get('id','daily')}", "--dir-mode", "zip"], timeout=1800)
+
+        # The notebook imports worker.py from a separate Kaggle dataset. Version
+        # that dataset from the exact repository worker before pushing the kernel;
+        # otherwise Kaggle silently executes an old worker copy.
+        worker_dataset = directory / ".kaggle-worker-dataset"
+        worker_dataset.mkdir(exist_ok=True)
+        worker_metadata = self.root / "kaggle-dataset-upload/yoddha-worker/dataset-metadata.json"
+        worker_source = self.root / "kaggle/yoddha-animal-scenes/worker.py"
+        if not worker_metadata.is_file() or not worker_source.is_file():
+            raise RuntimeError("Kaggle worker dataset source files are missing")
+        shutil.copy2(worker_metadata, worker_dataset / "dataset-metadata.json")
+        shutil.copy2(worker_source, worker_dataset / "worker.py")
+        self._run([
+            "datasets", "version", "-p", str(worker_dataset),
+            "-m", "YODDHA worker synchronized with repository",
+            "--dir-mode", "zip",
+        ], timeout=1800)
+
         kernel_dir = self.root / "kaggle/yoddha-animal-scenes"
         self._run(["kernels", "push", "-p", str(kernel_dir)], timeout=1800)
 
@@ -44,9 +62,14 @@ class KaggleWanVideoProvider:
         while time.monotonic() < deadline:
             last_status = self._run(["kernels", "status", self.kernel_id], timeout=120)
             upper = last_status.upper()
-            if "COMPLETE" in upper:
+            status_matches = re.findall(
+                r"(?:^|[.\s])(COMPLETE|ERROR|CANCELLED|CANCELED|FAILED)(?:$|\s)",
+                upper,
+            )
+            terminal_status = status_matches[-1] if status_matches else ""
+            if terminal_status == "COMPLETE":
                 break
-            if any(token in upper for token in ("ERROR", "CANCEL", "FAILED")):
+            if terminal_status in {"ERROR", "CANCELLED", "CANCELED", "FAILED"}:
                 raise RuntimeError("Kaggle GPU kernel did not complete:\n" + last_status[-12000:])
             time.sleep(60)
         else:

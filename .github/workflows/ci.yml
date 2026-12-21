@@ -1,0 +1,28 @@
+name: Python CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, "yoddha/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[test]"
+      - name: Compile Python
+        run: python -m compileall -q yoddha kaggle/yoddha-animal-scenes/worker.py tests
+      - name: Run tests
+        run: python -m pytest -q

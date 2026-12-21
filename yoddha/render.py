@@ -127,6 +127,10 @@ def render_video(
         suffix = source.suffix.lower()
         if suffix not in video_suffixes | image_suffixes:
             raise PipelineError(f"Scene {index} has an unsupported input type: {source}")
+        if require_video_only and suffix in image_suffixes:
+            raise PipelineError(
+                f"Production movie requires moving video for scene {index}; still images/slideshows are not accepted: {source}"
+            )
         if require_video_only and suffix in video_suffixes:
             probe = _run(
                 [
@@ -162,6 +166,13 @@ def render_video(
             raise PipelineError(f"Scene image is missing: {image}")
         clip = work_directory / f"scene-{index:03}.mp4"
         is_video = image.suffix.lower() in video_suffixes
+        if is_video:
+            source_duration = media_duration(image, ffprobe, runner)
+            if source_duration + 0.15 < scene_duration:
+                raise PipelineError(
+                    f"Scene {index + 1} is only {source_duration:.2f}s but needs "
+                    f"{scene_duration:.2f}s; refusing to loop or freeze a short clip"
+                )
         start_frame = round(index * total_frames / len(image_paths))
         end_frame = round((index + 1) * total_frames / len(image_paths))
         clip_frames = max(1, end_frame - start_frame)
@@ -171,7 +182,8 @@ def render_video(
         ]
 
         if is_video:
-            command += ["-stream_loop", "-1", "-i", str(image)]
+            # Play each generated clip once. Never loop a short clip to fake a feature-length movie.
+            command += ["-i", str(image)]
         else:
             command += ["-loop", "1", "-framerate", str(frame_rate), "-i", str(image)]
 
@@ -220,16 +232,7 @@ def render_video(
     _write_background_music(music, duration)
     effects = work_directory / "effects.wav"
     _write_sound_effects(effects, duration, [scene_duration * index for index in range(1, len(image_paths))])
-    subtitles = output_path.with_suffix(".srt")
-    write_srt(story["narration"], duration, subtitles)
-    subtitle_path = _ffmpeg_path(subtitles)
-    subtitle_filter = (
-        f"subtitles=filename='{subtitle_path}':"
-        "force_style='FontName=Noto Sans Devanagari\\,"
-        "FontSize=22\\,PrimaryColour=&H00FFFFFF\\,"
-        "OutlineColour=&H00000000\\,BorderStyle=1\\,"
-        "Outline=2\\,Alignment=2\\,MarginV=100'"
-    )
+    # Keep the picture clean: do not burn subtitles into cinematic footage.
     audio_filter = (
         "[1:a]volume=1[voice];[2:a]volume=0.8[music];[3:a]volume=0.7[effects];"
         "[voice][music][effects]amix=inputs=3:duration=first:dropout_transition=2,"
@@ -250,8 +253,6 @@ def render_video(
             str(music),
             "-i",
             str(effects),
-            "-vf",
-            subtitle_filter,
             "-filter_complex",
             audio_filter,
             "-map",
@@ -288,6 +289,7 @@ def validate_video(
     runner: Runner = subprocess.run,
     max_duration: float = 900,
     ffmpeg: str = "ffmpeg",
+    min_duration: float = 0,
 ) -> dict[str, Any]:
     if not video_path.is_file() or video_path.stat().st_size == 0:
         raise PipelineError(f"Rendered video is missing or empty: {video_path}")
@@ -323,8 +325,11 @@ def validate_video(
         raise PipelineError("Rendered video must use H.264 video and AAC audio")
     if (video_stream.get("width"), video_stream.get("height")) != (1080, 1920):
         raise PipelineError("Rendered video must be portrait 1080x1920")
-    if not 0 < duration <= max_duration:
-        raise PipelineError(f"Rendered duration {duration:.2f}s is outside the allowed range")
+    if not min_duration <= duration <= max_duration:
+        raise PipelineError(
+            f"Rendered duration {duration:.2f}s is outside the allowed range "
+            f"({min_duration:.0f}–{max_duration:.0f}s)"
+        )
     try:
         frame_rate = float(Fraction(video_stream["avg_frame_rate"]))
         audio_duration = float(audio_stream["duration"])

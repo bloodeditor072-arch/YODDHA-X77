@@ -49,8 +49,8 @@ def _validate_story(story: dict[str, Any], expected_animal: str, expected_charac
     narration = story.get("narration")
     if not isinstance(narration, str) or not narration.strip():
         problems.append("narration is missing")
-    elif not 950 <= len(narration.split()) <= 1100:
-        problems.append(f"narration has {len(narration.split())} words; required range is 950–1100")
+    elif not 1200 <= len(narration.split()) <= 1400:
+        problems.append(f"narration has {len(narration.split())} words; required range is 1200–1400")
     animal = story.get("animal")
     if not isinstance(animal, str) or not animal.strip():
         problems.append("animal protagonist is missing")
@@ -106,13 +106,13 @@ def generate_story(base_url: str, api_key: str, model: str, category: str, topic
                 {
                     "role": "system",
                     "content": ("You are an experienced Nepali screenwriter creating realistic human-life social dramas starring anthropomorphic animal people. Return only valid JSON. "
-                        "The title and a complete 950–1100 word narration must be in Nepali Devanagari; write in नेपाली देवनागरीमा. "
+                        "The title and a complete 1200–1400 word narration must be in Nepali Devanagari; write in नेपाली देवनागरीमा. "
                         "The animal characters live like ordinary people in modern Nepali society: families, marriage, children, school, jobs, offices, shops, hospitals, rent, debt, business, friendship, relationships, responsibility and money problems. "
-                        "Write a grounded cinematic drama with believable dialogue, emotional conflict, meaningful choices, consequences and a realistic resolution. "
-                        "This is NOT an animal fable, jungle adventure, wildlife rescue, forest story, fairy tale or moral lesson for animals. No wild-animal behavior, magical powers or environmental rescue plots. "
+                        "Write a deeply moving, tear-jerking but believable Nepali family/social drama that creates empathy and emotional catharsis. The narration must open with a gripping cinematic cold-open hook in the first 1–2 sentences (a vivid emotional moment or unanswered question), then include a brief natural YODDHA-X77 channel welcome without delaying the story. End with an emotionally satisfying final beat followed by a warm, concise spoken call-to-action asking viewers to Like, Share and Subscribe to YODDHA-X77. Keep the complete narration, including the welcome and call-to-action, within 1200–1400 Nepali words. Center a vulnerable protagonist facing poverty, illness, parental sacrifice, separation, abandonment, grief, debt, a lost opportunity, or a painful family choice. Build emotion through specific scenes, restrained dialogue, sacrifice, consequences and a humane, earned resolution; do not use cheap shock, cruelty, graphic harm or manipulative false tragedy. "
+                        "This is NOT an animal fable, jungle adventure, wildlife rescue, forest story, fairy tale or moral lesson for animals. No wild-animal behavior, magical powers or environmental rescue plots. The animal characters are human-like members of Nepali society. "
                         "Use exactly one registered animal protagonist and 12–18 detailed English scene descriptions. "
                         "JSON schema: title, narration, animal, character (species,name,gender,face,fur_colors,body_shape,clothes,accessories,voice,personality), scenes (each with description). "
-                        "Every scene must explicitly include the same protagonist and repeat the exact identity traits, with a realistic human-life action, Nepali environment, camera framing and lighting. "
+                        "Every scene must explicitly include the same protagonist and repeat the exact identity traits, with a realistic human-life action, Nepali environment, camera framing and lighting. Visuals must contain absolutely no visible writing: no Nepali or English letters, captions, subtitles, signs, labels, watermarks, logos, UI text, or pseudo-text; keep all generated frames purely cinematic imagery. Any required Nepali on-screen text must be added later as a separate verified overlay using a Unicode Devanagari font (Noto Sans Devanagari), never generated inside the image. "
                         f"The protagonist is the registered character {identity_prompt(identity)}. Do not change any identity detail. Scenes follow narration in order.")
                 },
                 {"role": "user", "content": f"कथा विधा: {category}" + (f"\nट्रेन्डिङ विषयबाट प्रेरणा: {topic.strip()}\nत्यस विषयलाई नक्कल नगरी मौलिक कथा बनाउनुहोस्।" if topic and topic.strip() else "")},

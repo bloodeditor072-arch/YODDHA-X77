@@ -20,7 +20,7 @@ SEED = 772077
 WIDTH = 480
 HEIGHT = 832
 FPS = 16
-FRAMES = 17
+FRAMES = 81
 TEST_FRAMES = 81
 TEST_STEPS = 8
 FULL_STEPS = 20
@@ -36,16 +36,18 @@ def build_prompt(scene: dict[str, Any], identity: dict[str, Any]) -> str:
     if not isinstance(description, str) or not description.strip():
         raise ValueError("every scene must have a non-empty description")
     traits = "; ".join(f"{key.replace('_', ' ')}: {identity[key]}" for key in keys)
-    return (f"Photorealistic live-action cinema footage, not animation. "
-            f"Main character identity, consistent throughout: {traits}. "
+    return (f"High-end realistic 3D animated feature-film scene, cinematic physically based rendering. "
+            f"Main character identity, consistent throughout every shot: {traits}. "
             f"Action and setting: {description.strip()}. "
-            "Realistic anthropomorphic animal person, natural animal head and detailed lifelike fur, "
-            "believable human body proportions, natural posture and human-like movement. "
-            "Authentic contemporary Nepal, real Nepali streets, houses, shops and architecture. "
-            "Natural daylight, physically accurate shadows, realistic textures, expressive emotion, "
-            "cinematic 35mm camera, documentary realism, consistent face and clothing. "
-            "No cartoon, no anime, no illustration, no stylized CGI, no plastic texture, "
-            "no fantasy scenery, no text, no watermark.")
+            "Anthropomorphic animal character with a natural species-accurate animal head, expressive face, "
+            "detailed groomed fur, believable human-like body proportions, dressed clothing, natural hands, "
+            "clear readable gestures, grounded walking and acting, emotionally expressive eyes and mouth. "
+            "Authentic Nepal environment with recognizable Nepali village homes, roads, temples, shops, "
+            "mountain landscapes and culturally accurate everyday details when relevant to the scene. "
+            "Cinematic global illumination, realistic materials, soft natural shadows, depth of field, "
+            "film-quality lighting, smooth continuous character motion, consistent character design, "
+            "same face, fur pattern, body shape and clothing in every scene. "
+            "No still-image composition, no slideshow, no photoreal live-action humans, no text, no watermark.")
 
 
 def validate_mp4(path: Path) -> dict[str, Any]:
@@ -114,10 +116,18 @@ def run(story_path: Path = STORY, output_dir: Path = ROOT, test_mode: bool | Non
             pipe.vae.enable_slicing()
     generated: list[Path] = []
     for index, scene in enumerate(selected, 1):
+        scene_started = time.monotonic()
         key = f"scene-{index:03}"
         destination = output_dir / f"{key}.mp4"
         prompt = build_prompt(scene, identity)
-        fingerprint = hashlib.sha256((MODEL_ID + prompt + str(active_test)).encode()).hexdigest()
+        frames_count = TEST_FRAMES if active_test else FRAMES
+        steps = TEST_STEPS if active_test else FULL_STEPS
+        fingerprint_payload = json.dumps({
+            "model": MODEL_ID, "prompt": prompt, "test_mode": active_test,
+            "width": WIDTH, "height": HEIGHT, "fps": FPS,
+            "frames": frames_count, "steps": steps, "seed": SEED,
+        }, sort_keys=True)
+        fingerprint = hashlib.sha256(fingerprint_payload.encode()).hexdigest()
         if completed.get(key) == fingerprint and destination.is_file():
             try:
                 validate_mp4(destination)
@@ -126,9 +136,7 @@ def run(story_path: Path = STORY, output_dir: Path = ROOT, test_mode: bool | Non
                 continue
             except RuntimeError:
                 pass
-        frames_count = TEST_FRAMES if active_test else FRAMES
-        steps = TEST_STEPS if active_test else FULL_STEPS
-        generator = torch.Generator(device="cuda").manual_seed(SEED + index)
+        generator = torch.Generator(device="cuda").manual_seed(SEED)
         import ftfy
         import diffusers.pipelines.wan.pipeline_wan as wan_pipeline
         wan_pipeline.ftfy = ftfy
@@ -137,10 +145,17 @@ def run(story_path: Path = STORY, output_dir: Path = ROOT, test_mode: bool | Non
         _write_video(result.frames[0], destination)
         metadata = validate_mp4(destination)
         completed[key] = fingerprint
-        manifest.update({"model": MODEL_ID, "width": WIDTH, "height": HEIGHT, "fps": FPS, "test_mode": active_test})
+        manifest.update({"model": MODEL_ID, "width": WIDTH, "height": HEIGHT, "fps": FPS, "frames": frames_count, "steps": steps, "test_mode": active_test})
         manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         generated.append(destination)
-        print(f"VALIDATED: {destination} ({metadata.get('format', {}).get('duration', '?')} sec)")
+        print(
+            f"VALIDATED: {destination} "
+            f"({metadata.get('format', {}).get('duration', '?')} sec; "
+            f"{time.monotonic() - scene_started:.1f}s generation)"
+        )
+        del result
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
     print(f"GENERATION_DURATION_SECONDS: {time.monotonic() - started:.1f}")
     print("OUTPUT_PATHS:")
     for path in generated:

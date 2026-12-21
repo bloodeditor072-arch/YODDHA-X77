@@ -14,10 +14,10 @@ def main(argv: list[str] | None = None) -> int:
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--dry-run", action="store_true", help="Render a synthetic preview without API calls or upload.")
     modes.add_argument("--production", action="store_true", help="Generate a real video without uploading it.")
-    modes.add_argument("--publish", action="store_true", help="Explicitly publish the finished video (also the default behavior).")
+    modes.add_argument("--publish", action="store_true", help="Explicitly publish the finished video (only when explicitly requested).")
     arguments = parser.parse_args(argv)
     dry_run = arguments.dry_run
-    publish = not (arguments.dry_run or arguments.production)
+    publish = arguments.publish
     settings = Settings.from_env(dry_run=dry_run)
     try:
         result = run_pipeline(settings, publish=publish)

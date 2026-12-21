@@ -4,6 +4,9 @@ name: Nepali story video production
 on:
   schedule:
     - cron: "0 23 * * *"
+  push:
+    branches:
+      - yoddha/audit-fixes-20261221
   workflow_dispatch:
     inputs:
       publish:
@@ -21,11 +24,12 @@ concurrency:
 
 jobs:
   produce:
+    if: github.event_name != 'push' || contains(github.event.head_commit.message, '[gpu-render]')
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 360
 
     env:
-      # Daily scheduled runs publish; manual runs require publish=true.
+      # Daily scheduled runs on main publish automatically. Manual runs still require the publish checkbox.
       PUBLISH: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish)) }}
 
     steps:
@@ -59,6 +63,23 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[test]"
           python -m pip install kaggle six
+
+      - name: Validate real video generation credentials
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+        run: |
+          set -euo pipefail
+          missing=()
+          [[ -n "$OPENAI_API_KEY" ]] || missing+=("OPENAI_API_KEY")
+          [[ -n "$KAGGLE_USERNAME" ]] || missing+=("KAGGLE_USERNAME")
+          [[ -n "$KAGGLE_KEY" ]] || missing+=("KAGGLE_KEY")
+          if (( ${#missing[@]} )); then
+            printf 'Missing required GitHub Actions secrets: %s\\n' "${missing[*]}" >&2
+            exit 1
+          fi
+          echo "Required AI story and Kaggle GPU credentials are present."
 
       - name: Run test suite
         run: python -m pytest
@@ -96,10 +117,6 @@ jobs:
           OPENAI_BASE_URL: ${{ vars.OPENAI_BASE_URL }}
           OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
-          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
-          ELEVENLABS_VOICE_ID: ${{ vars.ELEVENLABS_VOICE_ID }}
-          TIKTOK_ACCESS_TOKEN: ${{ secrets.TIKTOK_ACCESS_TOKEN }}
-          TIKTOK_PRIVACY_LEVEL: ${{ vars.TIKTOK_PRIVACY_LEVEL || 'SELF_ONLY' }}
           YOUTUBE_CLIENT_SECRETS: .credentials/youtube-client-secrets.json
           YOUTUBE_TOKEN: .credentials/youtube-token.json
           YOUTUBE_PRIVACY_STATUS: public
@@ -115,8 +132,6 @@ jobs:
           OPENAI_BASE_URL: ${{ vars.OPENAI_BASE_URL }}
           OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
-          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
-          ELEVENLABS_VOICE_ID: ${{ vars.ELEVENLABS_VOICE_ID }}
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
           KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
           VIDEO_PROVIDER: kaggle
@@ -140,6 +155,8 @@ jobs:
           path: |
             artifacts/**/*.mp4
             artifacts/**/*.srt
+            artifacts/**/*.png
+            artifacts/**/*.json
           if-no-files-found: ignore
           retention-days: 14
 

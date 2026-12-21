@@ -59,7 +59,7 @@ def test_srt_rejects_empty_text_and_nonpositive_duration(tmp_path):
         render.write_srt("नेपाली कथा", 0, tmp_path / "zero.srt")
 
 
-def test_render_creates_portrait_video_and_subtitles_with_ffmpeg(tmp_path):
+def test_render_creates_portrait_video_without_burned_in_subtitles(tmp_path):
     image = tmp_path / "scene.png"
     image.write_bytes(b"image")
     voice = tmp_path / "voice.wav"
@@ -85,14 +85,15 @@ def test_render_creates_portrait_video_and_subtitles_with_ffmpeg(tmp_path):
     )
     assert result == output
     assert output.exists()
-    assert output.with_suffix(".srt").exists()
+    assert not output.with_suffix(".srt").exists()
     final_command = commands[-1]
-    assert "subtitles=" in final_command[final_command.index("-vf") + 1]
+    assert "subtitles=" not in " ".join(final_command)
+    assert "-vf" not in final_command
     assert "amix=inputs=3" in final_command[final_command.index("-filter_complex") + 1]
     assert "loudnorm=I=-16" in final_command[final_command.index("-filter_complex") + 1]
 
 
-def test_production_render_turns_stills_into_ken_burns_clips(tmp_path):
+def test_preview_render_turns_stills_into_ken_burns_clips(tmp_path):
     photo = tmp_path / "scene.jpg"
     photo.write_bytes(b"photo")
     voice = tmp_path / "voice.wav"
@@ -109,7 +110,7 @@ def test_production_render_turns_stills_into_ken_burns_clips(tmp_path):
         target.write_bytes(b"generated")
         return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
     render.render_video({"narration": "नेपाली कथा।"}, [photo], voice, output,
-                        runner=fake_runner, require_video_only=True)
+                        runner=fake_runner)
     still_command = next(command for command in commands if "-loop" in command)
     assert "zoompan=" in still_command[still_command.index("-vf") + 1]
     assert "1080x1920" in still_command[still_command.index("-vf") + 1]
@@ -132,7 +133,7 @@ def test_production_render_keeps_video_scene_support(tmp_path):
         return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
     render.render_video({"narration": "कथा"}, [video], voice, tmp_path / "out.mp4",
                         runner=fake_runner, require_video_only=True)
-    assert any("-stream_loop" in command for command in commands)
+    assert not any("-stream_loop" in command for command in commands)
 
 
 def test_render_rejects_missing_and_invalid_scene_inputs(tmp_path):
@@ -310,7 +311,7 @@ def test_dry_run_never_publishes_or_calls_providers(monkeypatch, tmp_path):
         pipeline.run_pipeline(settings, publish=True)
 
 
-def test_cli_defaults_to_automatic_publication(monkeypatch):
+def test_cli_defaults_to_no_publication(monkeypatch):
     observed = {}
     settings = Settings.from_env({}, dry_run=False)
     monkeypatch.setattr(cli.Settings, "from_env", lambda dry_run=False: settings)
@@ -320,7 +321,7 @@ def test_cli_defaults_to_automatic_publication(monkeypatch):
         lambda value, publish=False: observed.update(settings=value, publish=publish) or {"status": "published"},
     )
     assert cli.main([]) == 0
-    assert observed == {"settings": settings, "publish": True}
+    assert observed == {"settings": settings, "publish": False}
     assert settings.dry_run is False
 
 
@@ -345,7 +346,6 @@ def _publishing_settings(tmp_path):
             "PEXELS_API_KEY": "test-key",
             "ELEVENLABS_API_KEY": "test-key",
             "ELEVENLABS_VOICE_ID": "test-voice",
-            "TIKTOK_ACCESS_TOKEN": "test-token",
             "YOUTUBE_CLIENT_SECRETS": str(client_secrets),
             "YOUTUBE_TOKEN": str(token_file),
             "OUTPUT_DIRECTORY": str(tmp_path / "output"),
@@ -441,6 +441,11 @@ def test_production_pipeline_builds_nepali_story_and_persists_history(monkeypatc
         pipeline, "edge_voice",
         lambda text, destination: destination.write_bytes(b"voice"),
     )
+    monkeypatch.setattr(pipeline, "media_duration", lambda *args, **kwargs: 480.0)
+    monkeypatch.setattr(
+        pipeline, "_run_media",
+        lambda command: Path(command[-1]).write_bytes(b"thumbnail" * 200),
+    )
 
     def make_image(description, destination, ffmpeg="ffmpeg", index=0):
         destination.write_bytes(b"image")
@@ -477,6 +482,11 @@ def test_pipeline_uses_local_shutter_with_registered_character_prompt(monkeypatc
     monkeypatch.setattr(pipeline, "fetch_trending_topics", lambda limit: [])
     monkeypatch.setattr(pipeline, "generate_local_story", lambda *args: story)
     monkeypatch.setattr(pipeline, "edge_voice", lambda text, destination: destination.write_bytes(b"voice"))
+    monkeypatch.setattr(pipeline, "media_duration", lambda *args, **kwargs: 480.0)
+    monkeypatch.setattr(
+        pipeline, "_run_media",
+        lambda command: Path(command[-1]).write_bytes(b"thumbnail" * 200),
+    )
     generated = []
     class Provider:
         def __init__(self, executable, model, ffprobe):
@@ -490,7 +500,7 @@ def test_pipeline_uses_local_shutter_with_registered_character_prompt(monkeypatc
     monkeypatch.setattr(pipeline, "validate_video", lambda *args, **kwargs: {"duration": 30})
     result = pipeline.run_pipeline(settings)
     assert result["status"] == "validated"
-    assert len(generated) == 1
+    assert len(generated) == 96
     prompt, clip = generated[0]
     assert str(tmp_path / "output/shutter-story/scene-001.mp4") == str(clip)
     for value in identity.values():
@@ -554,4 +564,158 @@ def test_workflow_has_guarded_daily_production():
     assert 'cron: "0 23 * * *"' in workflow
     assert "github.ref == 'refs/heads/main'" in workflow
     assert "github.event_name == 'workflow_dispatch' && inputs.publish" in workflow
+    assert "github.event_name == 'schedule'" in workflow
+    assert "YOUTUBE_PRIVACY_STATUS: public" in workflow
+    assert "github.event_name == 'schedule'" in workflow
     assert "vars.ENABLE_REAL_PUBLISHING" not in workflow
+    assert "contains(github.event.head_commit.message, '[gpu-render]')" in workflow
+
+
+def test_video_validation_enforces_long_form_minimum_duration(tmp_path):
+    video = tmp_path / "video.mp4"
+    video.write_bytes(b"x" * 2048)
+    metadata = {
+        "streams": [
+            {"codec_type": "video", "codec_name": "h264", "width": 1080, "height": 1920,
+             "avg_frame_rate": "30/1", "duration": "300.0"},
+            {"codec_type": "audio", "codec_name": "aac", "sample_rate": "44100", "channels": 1,
+             "duration": "300.0"},
+        ],
+        "format": {"duration": "300.0", "size": str(video.stat().st_size)},
+    }
+    def runner(command, **kwargs):
+        if command[0] == "ffmpeg" and "volumedetect" in command:
+            return subprocess.CompletedProcess(command, 0, stdout="", stderr="mean_volume: -20 dB\\nmax_volume: -3 dB\\n")
+        if command[0] == "ffmpeg":
+            return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+        return subprocess.CompletedProcess(command, 0, stdout=json.dumps(metadata), stderr="")
+    with pytest.raises(PipelineError, match="outside the allowed range"):
+        render.validate_video(video, runner=runner, min_duration=480, max_duration=600)
+
+
+def test_cli_requires_explicit_publish_flag(monkeypatch):
+    observed = {}
+    settings = Settings.from_env({}, dry_run=False)
+    monkeypatch.setattr(cli.Settings, "from_env", lambda dry_run=False: settings)
+    monkeypatch.setattr(
+        cli,
+        "run_pipeline",
+        lambda value, publish=False: observed.update(settings=value, publish=publish) or {"status": "validated"},
+    )
+    assert cli.main(["--publish"]) == 0
+    assert observed == {"settings": settings, "publish": True}
+
+
+
+def test_production_render_rejects_still_images(tmp_path):
+    photo, voice = tmp_path / "scene.jpg", tmp_path / "voice.wav"
+    photo.write_bytes(b"photo")
+    voice.write_bytes(b"audio")
+    with pytest.raises(PipelineError, match="still images/slideshows are not accepted"):
+        render.render_video(
+            {"narration": "कथा"}, [photo], voice, tmp_path / "out.mp4",
+            require_video_only=True,
+        )
+
+
+def test_motion_shot_planner_creates_enough_unique_prompts():
+    from yoddha.shot_planner import plan_motion_scenes
+
+    base = [{"description": f"Nepali village story beat {index}"} for index in range(12)]
+    shots = plan_motion_scenes(base, narration_seconds=480)
+    assert len(shots) == 96
+    assert len({shot["description"] for shot in shots}) == 96
+    assert all("Distinct shot" in shot["description"] for shot in shots)
+
+
+def test_motion_shot_planner_rejects_invalid_duration():
+    from yoddha.shot_planner import plan_motion_scenes
+
+    with pytest.raises(ValueError, match="positive finite"):
+        plan_motion_scenes([{"description": "Nepali village"}], 0)
+
+
+
+def test_production_render_rejects_short_video_instead_of_looping(tmp_path):
+    clip, voice = tmp_path / "short.mp4", tmp_path / "voice.wav"
+    clip.write_bytes(b"video")
+    voice.write_bytes(b"audio")
+
+    def fake_runner(command, **kwargs):
+        if command[0] == "ffprobe" and "-select_streams" in command:
+            return subprocess.CompletedProcess(
+                command, 0,
+                stdout='{"streams":[{"codec_type":"video"}]}',
+                stderr="",
+            )
+        if command[0] == "ffprobe":
+            duration = "5" if command[-1] == str(voice) else "2"
+            return subprocess.CompletedProcess(command, 0, stdout=duration, stderr="")
+        return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+    with pytest.raises(PipelineError, match="refusing to loop or freeze"):
+        render.render_video(
+            {"narration": "कथा"}, [clip], voice, tmp_path / "out.mp4",
+            runner=fake_runner, require_video_only=True,
+        )
+
+def test_video_thumbnail_is_extracted_as_landscape_and_saved_to_story(tmp_path, monkeypatch):
+    scene = tmp_path / "scene-001.mp4"
+    scene.write_bytes(b"video" * 500)
+    story_file = tmp_path / "story.json"
+    story = {"title": "नेपाली कथा", "narration": "कथा"}
+    story_file.write_text("{}", encoding="utf-8")
+    commands = []
+
+    def fake_media(command):
+        commands.append(command)
+        Path(command[-1]).write_bytes(b"png" * 500)
+
+    monkeypatch.setattr(pipeline, "_run_media", fake_media)
+    settings = type("Settings", (), {"ffmpeg": "ffmpeg"})()
+    pipeline._create_video_thumbnail(settings, story, [scene], tmp_path, story_file)
+
+    thumbnail = tmp_path / "thumbnail.png"
+    assert thumbnail.is_file()
+    assert story["thumbnail"] == str(thumbnail)
+    assert "1280:720" in commands[0][commands[0].index("-vf") + 1]
+    assert json.loads(story_file.read_text(encoding="utf-8"))["title"] == "नेपाली कथा"
+
+
+
+def test_youtube_description_contains_story_summary_and_hashtags():
+    description = pipeline._youtube_description({
+        "title": "आमाको अधुरो सपना",
+        "category": "भावनात्मक कथा",
+        "narration": "आमाले छोराका लागि धेरै त्याग गरिन्। छोरो वर्षौँपछि घर फर्कियो।",
+        "trend_inspiration": "आमा र छोराको बिछोड",
+    })
+    assert "आमाको अधुरो सपना" in description
+    assert "आमाले छोराका लागि" in description
+    assert "आमा र छोराको बिछोड" in description
+    assert "#NepaliStory" in description
+    assert "#YODDHAX77" in description
+
+
+def test_youtube_short_description_adds_shorts_hashtags():
+    description = pipeline._youtube_description({
+        "title": "घर फर्किएको छोरो",
+        "category": "भावनात्मक कथा",
+        "narration": "छोरो घर फर्कियो।",
+    }, is_short=True)
+    assert "#Shorts" in description
+    assert "#YouTubeShorts" in description
+
+
+def test_channel_intro_and_spoken_like_share_subscribe_outro_are_added_once():
+    story = {"narration": "उसले आमाको पुरानो चिठी भेट्टायो। त्यसपछि कथा अघि बढ्यो।"}
+    pipeline._add_channel_open_close(story)
+    narration = story["narration"]
+    assert narration.startswith("उसले आमाको पुरानो चिठी भेट्टायो।")
+    assert "YODDHA-X77—जहाँ हरेक कथाले मन छुन्छ" in narration
+    assert "Like गर्नुहोस्" in narration
+    assert "Share गर्नुहोस्" in narration
+    assert "Subscribe गर्न नभुल्नुहोला" in narration
+    assert "\\n\\n" not in narration
+    pipeline._add_channel_open_close(story)
+    assert narration == story["narration"]

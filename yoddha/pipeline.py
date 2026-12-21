@@ -12,7 +12,8 @@ from typing import Any
 
 from yoddha.config import Settings
 from yoddha.errors import PipelineError
-from yoddha.render import render_video, validate_video
+from yoddha.render import media_duration, render_video, validate_video
+from yoddha.shot_planner import plan_motion_scenes
 from yoddha.state import StateStore
 from yoddha.text import story_fingerprint
 from yoddha.trending import fetch_trending_topics
@@ -1034,7 +1035,83 @@ def _upload_once(store, digest, platform, upload):
 
     return upload(remote_id)
 
-def _publish_youtube(settings, store, story, video_path):
+
+def _add_channel_open_close(story):
+    """Ensure every full narration has a branded welcome and a spoken Like/Share/Subscribe close."""
+    narration = str(story.get("narration", "")).strip()
+    if not narration:
+        raise PipelineError("Cannot add channel intro/outro to empty narration")
+
+    welcome = "नमस्कार! तपाईं हेर्दै हुनुहुन्छ YODDHA-X77—जहाँ हरेक कथाले मन छुन्छ।"
+    call_to_action = (
+        "यदि यो कथाले तपाईंको मन छोयो भने Like गर्नुहोस्, "
+        "आफ्ना प्रियजनसँग Share गर्नुहोस्, र यस्तै कथाका लागि "
+        "YODDHA-X77 Subscribe गर्न नभुल्नुहोला।"
+    )
+    if "YODDHA-X77—जहाँ हरेक कथाले मन छुन्छ" not in narration:
+        # Preserve the generated dramatic first sentence as the cold open.
+        match = __import__("re").search(r"[।!?]", narration)
+        if match:
+            narration = narration[:match.end()] + "\n\n" + welcome + narration[match.end():]
+        else:
+            narration = welcome + "\n\n" + narration
+    if "Subscribe गर्न नभुल्नुहोला" not in narration:
+        narration = narration.rstrip() + "\n\n" + call_to_action
+    story["narration"] = narration
+    return story
+
+
+def _create_video_thumbnail(settings, story, video_paths, story_directory, story_file):
+    """Extract a landscape custom thumbnail from a real generated video scene."""
+    if story.get("thumbnail") or not video_paths:
+        return
+    source = Path(video_paths[0])
+    if not source.is_file():
+        raise PipelineError("Cannot create YouTube thumbnail: first generated scene is missing")
+    destination = story_directory / "thumbnail.png"
+    _run_media([
+        settings.ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+        "-ss", "2.5", "-i", str(source),
+        "-frames:v", "1",
+        "-vf", "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720",
+        "-q:v", "2", str(destination),
+    ])
+    if not destination.is_file() or destination.stat().st_size < 1024:
+        raise PipelineError("YouTube thumbnail extraction failed or produced an empty image")
+    story["thumbnail"] = str(destination)
+    story_file.write_text(
+        json.dumps(story, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _youtube_description(story, is_short=False):
+    """Build a complete Nepali, story-specific description with relevant hashtags."""
+    title = str(story.get("title", "नेपाली भावनात्मक कथा")).strip()
+    category = str(story.get("category", "नेपाली कथा")).strip()
+    narration = " ".join(str(story.get("narration", "")).split())
+    excerpt = narration[:1200].rsplit(" ", 1)[0] if len(narration) > 1200 else narration
+    topic = str(story.get("trend_inspiration", "")).strip()
+    lines = [
+        f"{title} — एउटा मौलिक नेपाली {category}।",
+        "",
+        excerpt or "माया, परिवार, त्याग र जीवनका भावनाले भरिएको मौलिक कथा।",
+    ]
+    if topic:
+        lines.extend(["", f"कथाको प्रेरणा: {topic}"])
+    lines.extend([
+        "",
+        "यो भिडियो मनोरञ्जन तथा कथावाचनका लागि तयार गरिएको मौलिक AI-assisted 3D animated कथा हो।",
+        "यस्तै नेपाली भावनात्मक कथाहरूका लागि YODDHA-X77 च्यानल Subscribe गर्नुहोस्।",
+        "",
+        "#NepaliStory #EmotionalStory #HeartTouchingStory #3DAnimation #NepaliKatha #YODDHAX77",
+    ])
+    if is_short:
+        lines.append("#Shorts #YouTubeShorts")
+    return "\\n".join(lines)[:5000]
+
+
+def _publish_youtube(settings, store, story, video_path, is_short=False):
     if settings.youtube_privacy_status not in {"private", "unlisted", "public"}:
         raise PipelineError("Invalid YOUTUBE_PRIVACY_STATUS")
 
@@ -1044,7 +1121,7 @@ def _publish_youtube(settings, store, story, video_path):
 
     if previous.get("status") == "uploaded" and previous.get("video_id"):
         thumbnail = Path(story.get("thumbnail", ""))
-        if thumbnail.is_file():
+        if not is_short and thumbnail.is_file():
             service = build_youtube_service(settings.youtube_client_secrets, settings.youtube_token)
             upload_youtube_thumbnail(service, previous["video_id"], thumbnail)
         return previous
@@ -1070,16 +1147,17 @@ def _publish_youtube(settings, store, story, video_path):
         service,
         video_path,
         story["title"],
-        f"{story.get('category', 'नेपाली कथा')} | मौलिक नेपाली कथा भिडियो",
+        _youtube_description(story, is_short=is_short),
         privacy_status=settings.youtube_privacy_status,
         existing_video_id=previous.get("video_id"),
         on_uploaded=remember,
     )
     store.update_upload(digest, "youtube", result)
     thumbnail = Path(story.get("thumbnail", ""))
-    if thumbnail.is_file():
+    if not is_short and thumbnail.is_file():
         upload_youtube_thumbnail(service, result["video_id"], thumbnail)
     return result
+
 
 
 
@@ -1110,6 +1188,7 @@ def _create_youtube_shorts(settings, story, video_path):
         "-ss", f"{start:.3f}", "-i", str(video_path),
         "-t", f"{short_duration:.3f}",
         "-map", "0:v:0", "-map", "0:a:0?",
+        "-vf", f"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,drawtext=text='LIKE  |  SHARE  |  SUBSCRIBE':fontcolor=white:fontsize=42:borderw=3:bordercolor=black:box=1:boxcolor=black@0.55:boxborderw=18:x=(w-text_w)/2:y=h-text_h-100:enable='gte(t,{short_duration - 3:.3f})'",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
         "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "160k",
@@ -1135,7 +1214,7 @@ def _publish_youtube_shorts(settings, store, story, video_path):
     short_story["title"] = f"{story['title']} #Shorts"[:100]
 
     result = _publish_youtube(
-        settings, store, short_story, short_paths[0]
+        settings, store, short_story, short_paths[0], is_short=True
     )
     print(f"YOUTUBE SHORT: {result.get('status')}")
     return [{
@@ -1146,7 +1225,7 @@ def _publish_youtube_shorts(settings, store, story, video_path):
 
 
 def _generate_long_ai_story(settings, story_style, story_topic):
-    minimum_words = 900
+    minimum_words = 1200
     last_word_count = 0
 
     for attempt in range(3):
@@ -1154,7 +1233,7 @@ def _generate_long_ai_story(settings, story_style, story_topic):
         if attempt > 0:
             feedback = (
                 f" अघिल्लो प्रयासमा कथा {last_word_count} शब्दको मात्र भयो। "
-                "यसपटक कम्तीमा ९५० देखि ११०० नेपाली शब्द लेख्नुहोस्। "
+                "यसपटक कम्तीमा १२०० देखि १४०० नेपाली शब्द लेख्नुहोस्। "
                 "घटना, संवाद, पात्र र अन्त्य विस्तार गर्नुहोस्।"
             )
             topic = (story_topic or "मौलिक नेपाली कथा") + feedback
@@ -1231,19 +1310,15 @@ def run_pipeline(settings: Settings, publish=False):
             topics = []
 
         matches = filter_story_topics(topics)
-        selected = random.choice(matches) if matches else None
+        emotional_matches = [item for item in matches if item.get("story_style") == "emotional"]
+        selected = random.choice(emotional_matches) if emotional_matches else None
 
     if settings.image_provider == "kaggle":
         pass
     elif settings.openai_api_key.strip():
-        story_style = (
-            selected["story_style"]
-            if selected
-            else random.choice((
-                "comedy", "emotional", "horror",
-                "ai_animals", "love_family", "moral"
-            ))
-        )
+        # Channel editorial direction: original tear-jerking family/social dramas only.
+        # Use a matching emotional trend when available; never switch to unrelated genres.
+        story_style = "emotional"
         story_topic = selected["title"] if selected else None
 
         try:
@@ -1256,40 +1331,23 @@ def run_pipeline(settings: Settings, publish=False):
                 f"AI STORY FAILED; USING LOCAL NEPALI FALLBACK: "
                 f"{type(error).__name__}: {error}"
             )
-            fallback_categories = {
-                "comedy": "नैतिक कथा",
-                "emotional": "लोककथा",
-                "horror": "रहस्य कथा",
-                "ai_animals": "लोककथा",
-                "love_family": "लोककथा",
-                "moral": "नैतिक कथा",
-            }
-            story = generate_local_story(
-                fallback_categories.get(story_style, "नैतिक कथा")
-            )
+            story = generate_local_story("दुःखद भावनात्मक पारिवारिक कथा")
             print("STORY SOURCE: LOCAL FALLBACK")
 
     else:
-        fallback_categories = {
-            "comedy": "नैतिक कथा",
-            "emotional": "लोककथा",
-            "horror": "रहस्य कथा",
-            "ai_animals": "लोककथा",
-            "love_family": "लोककथा",
-            "moral": "नैतिक कथा",
-        }
-        fallback_style = selected["story_style"] if selected else "moral"
-        fallback_category = fallback_categories.get(
-            fallback_style, "नैतिक कथा"
-        )
+        fallback_category = "दुःखद भावनात्मक पारिवारिक कथा"
         story = generate_local_story(fallback_category)
         if selected:
             story["trend_inspiration"] = selected["title"]
         print("STORY SOURCE: LOCAL OFFLINE FALLBACK")
 
+    # Fingerprint the original generated narration before adding channel branding,
+    # so the same story cannot evade duplicate detection via a changed intro/outro.
     fingerprint = story_fingerprint(story["narration"])
     if store.has_story_fingerprint(fingerprint):
         raise PipelineError("Generated story duplicates previously recorded narration")
+
+    story = _add_channel_open_close(story)
 
     story_directory = settings.output_directory / story["id"]
     story_directory.mkdir(parents=True, exist_ok=True)
@@ -1302,6 +1360,21 @@ def run_pipeline(settings: Settings, publish=False):
 
     voice_path = story_directory / "narration.mp3"
     edge_voice(story["narration"], voice_path)
+    voice_duration = media_duration(voice_path, settings.ffprobe)
+    if not 480 <= voice_duration <= 600:
+        raise PipelineError(
+            f"Narration audio is {voice_duration:.1f}s; long-form production requires "
+            "8–10 minutes (480–600s). Refusing to spend GPU time on an incorrectly sized story."
+        )
+    story["scenes"] = plan_motion_scenes(story["scenes"], voice_duration)
+    story_file.write_text(
+        json.dumps(story, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    print(
+        f"SHOT PLAN: {len(story['scenes'])} distinct AI video shots for "
+        f"{voice_duration:.1f}s narration"
+    )
 
     video_paths = []
     if settings.video_provider == "kaggle":
@@ -1363,13 +1436,17 @@ def run_pipeline(settings: Settings, publish=False):
         raise PipelineError("No scene provider is configured. For local AI moving video set VIDEO_PROVIDER=shutter (optionally SHUTTER_BIN and SHUTTER_MODEL), or use VIDEO_PROVIDER=replicate with VIDEO_API_TOKEN and VIDEO_MODEL_VERSION. Still-image options remain IMAGE_PROVIDER=kaggle or sd-webui; stock footage requires explicit IMAGE_FALLBACK=stock.")
 
 
+    _create_video_thumbnail(settings, story, video_paths, story_directory, story_file)
+
     video_path = story_directory / "final.mp4"
     render_video(
         story, video_paths, voice_path, video_path,
         settings.ffmpeg, settings.ffprobe,
+        require_video_only=True,
     )
     validation = validate_video(
-        video_path, settings.ffprobe, ffmpeg=settings.ffmpeg
+        video_path, settings.ffprobe, ffmpeg=settings.ffmpeg,
+        min_duration=480, max_duration=600,
     )
 
     store.record_story({

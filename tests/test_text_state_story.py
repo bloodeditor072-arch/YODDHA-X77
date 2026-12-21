@@ -46,9 +46,15 @@ def test_category_rotation_survives_new_store_instance(tmp_path):
 
 
 def test_upload_state_is_persisted_atomically(tmp_path):
-    StateStore(tmp_path).update_upload("abc", "tiktok", {"status": "uploading", "publish_id": "p1"})
-    assert StateStore(tmp_path).uploads() == {
-        "abc": {"tiktok": {"status": "uploading", "publish_id": "p1"}}
+    store = StateStore(tmp_path)
+    store.update_upload("abc", "youtube", {"status": "uploaded", "video_id": "video-123"})
+
+    # A fresh store instance must read the atomically persisted state.
+    reloaded = StateStore(tmp_path)
+    assert reloaded.uploads() == {
+        "abc": {
+            "youtube": {"status": "uploaded", "video_id": "video-123"}
+        }
     }
     assert sorted(path.name for path in tmp_path.iterdir()) == ["uploads.json"]
 
@@ -63,7 +69,7 @@ def valid_online_story(scene_count=12):
     traits = character_identity("red panda")
     scene = (f"{traits['name']} the {traits['species']} {identity_prompt(traits)}, leading the rescue through a forest beside a river; "
              "wide camera framing captures the action in warm natural lighting.")
-    return {"title": "मित्राको यात्रा", "narration": "कथा " * 975, "animal": traits["species"],
+    return {"title": "मित्राको यात्रा", "narration": "कथा " * 1250, "animal": traits["species"],
             "character": traits, "scenes": [{"description": scene} for _ in range(scene_count)]}
 
 
@@ -123,7 +129,7 @@ def test_story_generation_uses_openai_compatible_chat_contract(monkeypatch):
     assert observed["body"]["model"] == "test-model"
     assert observed["body"]["messages"][1]["content"] == "कथा विधा: लोककथा"
     assert "नेपाली देवनागरीमा" in observed["body"]["messages"][0]["content"]
-    assert len(story["narration"].split()) == 975
+    assert len(story["narration"].split()) == 1250
 
 
 def test_story_generation_rejects_missing_narration(monkeypatch):
@@ -176,11 +182,10 @@ def test_production_does_not_require_paid_provider_secrets():
 
 def test_empty_action_variables_use_provider_defaults():
     settings = Settings.from_env(
-        {"OPENAI_BASE_URL": "", "OPENAI_MODEL": "", "TIKTOK_PRIVACY_LEVEL": "", "YOUTUBE_PRIVACY_STATUS": ""}
+        {"OPENAI_BASE_URL": "", "OPENAI_MODEL": "", "YOUTUBE_PRIVACY_STATUS": ""}
     )
     assert settings.openai_base_url == "https://api.openai.com/v1"
     assert settings.openai_model == "gpt-4o-mini"
-    assert settings.tiktok_privacy_level == "SELF_ONLY"
     assert settings.youtube_privacy_status == "public"
 
 
@@ -204,7 +209,6 @@ def test_settings_repr_does_not_expose_provider_tokens():
             "OPENAI_API_KEY": "openai-test-secret",
             "PEXELS_API_KEY": "pexels-test-secret",
             "ELEVENLABS_API_KEY": "eleven-test-secret",
-            "TIKTOK_ACCESS_TOKEN": "tiktok-test-secret",
         }
     )
     rendered = repr(settings)
