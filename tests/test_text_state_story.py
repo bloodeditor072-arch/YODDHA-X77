@@ -46,8 +46,15 @@ def test_category_rotation_survives_new_store_instance(tmp_path):
 
 
 def test_upload_state_is_persisted_atomically(tmp_path):
-    assert StateStore(tmp_path).uploads() == {
-        "abc": {}
+    store = StateStore(tmp_path)
+    store.update_upload("abc", "youtube", {"status": "uploaded", "video_id": "video-123"})
+
+    # A fresh store instance must read the atomically persisted state.
+    reloaded = StateStore(tmp_path)
+    assert reloaded.uploads() == {
+        "abc": {
+            "youtube": {"status": "uploaded", "video_id": "video-123"}
+        }
     }
     assert sorted(path.name for path in tmp_path.iterdir()) == ["uploads.json"]
 
