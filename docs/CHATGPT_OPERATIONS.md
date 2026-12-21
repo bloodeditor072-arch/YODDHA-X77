@@ -13,6 +13,9 @@ When the user asks to continue the project, ChatGPT may use the connected GitHub
 
 ChatGPT must preserve existing work, use small reviewable commits, and never silently merge a pull request or publish publicly.
 
+## Phone-independent operation
+The production workflow must run on GitHub Actions cloud runners, not on the user's phone or an open ChatGPT session. Once the workflow is correctly merged to the repository's default branch, enabled, and supplied with its required secrets, the scheduled run should start at 08:00 Japan time (the current cron is 23:00 UTC). The phone may be locked, powered off, disconnected, or the ChatGPT app may be closed; none of those should stop an already-running GitHub Actions job. A run can still fail or be delayed by GitHub Actions availability, quota/concurrency limits, missing credentials, or external provider failures. ChatGPT cannot continue making new code changes in the background after the chat is closed; those changes must be committed before the cloud workflow can execute them.
+
 ## Work that requires external execution or authorization
 - Full 3D animation rendering requires the configured GPU/video provider and its credentials.
 - YouTube upload requires valid YouTube OAuth credentials and the YouTube API.
