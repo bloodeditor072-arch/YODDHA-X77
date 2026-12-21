@@ -37,6 +37,7 @@ class Settings:
     dry_run: bool
     shutter_bin: str = "shutter"
     shutter_model: str = "wan2.1-t2v-1.3b-8bit"
+    story_provider: str = "api"
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None, dry_run: bool = False) -> "Settings":
@@ -91,6 +92,7 @@ class Settings:
             dry_run=dry_run,
             shutter_bin=values.get("SHUTTER_BIN", "shutter").strip() or "shutter",
             shutter_model=values.get("SHUTTER_MODEL", "wan2.1-t2v-1.3b-8bit").strip() or "wan2.1-t2v-1.3b-8bit",
+            story_provider=values.get("STORY_PROVIDER", "api").strip().lower() or "api",
         )
 
     def require_production_credentials(self) -> None:
