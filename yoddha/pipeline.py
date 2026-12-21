@@ -1350,7 +1350,7 @@ def run_pipeline(settings: Settings, publish=False):
         )
     story["scenes"] = plan_motion_scenes(story["scenes"], voice_duration)
     story_file.write_text(
-        json.dumps(story, ensure_ascii=False, indent=2) + "\\n",
+        json.dumps(story, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
     print(
