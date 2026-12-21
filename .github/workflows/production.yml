@@ -4,6 +4,9 @@ name: Nepali story video production
 on:
   schedule:
     - cron: "0 23 * * *"
+  push:
+    branches:
+      - yoddha/audit-fixes-20261221
   workflow_dispatch:
     inputs:
       publish:
@@ -21,6 +24,7 @@ concurrency:
 
 jobs:
   produce:
+    if: github.event_name != 'push' || contains(github.event.head_commit.message, '[gpu-render]')
     runs-on: ubuntu-latest
     timeout-minutes: 360
 
