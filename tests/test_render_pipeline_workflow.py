@@ -637,7 +637,7 @@ def test_production_render_rejects_short_video_instead_of_looping(tmp_path):
                 stderr="",
             )
         if command[0] == "ffprobe":
-            duration = "5\\n" if command[-1] == str(voice) else "2\\n"
+            duration = "5" if command[-1] == str(voice) else "2"
             return subprocess.CompletedProcess(command, 0, stdout=duration, stderr="")
         return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
 
