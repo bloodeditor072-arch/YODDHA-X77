@@ -1137,6 +1137,7 @@ def _create_youtube_shorts(settings, story, video_path):
         "-ss", f"{start:.3f}", "-i", str(video_path),
         "-t", f"{short_duration:.3f}",
         "-map", "0:v:0", "-map", "0:a:0?",
+        "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
         "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "160k",
