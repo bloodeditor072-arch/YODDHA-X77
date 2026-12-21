@@ -551,7 +551,7 @@ def test_duplicate_story_is_rejected_before_voice_images_or_render(monkeypatch, 
     monkeypatch.setattr(pipeline, "fetch_trending_topics", lambda limit: [])
     monkeypatch.setattr(pipeline, "_generate_long_ai_story", lambda *args: story)
     monkeypatch.setattr(
-        pipeline, "edge_voice,
+        pipeline, "edge_voice",
         lambda *args: pytest.fail("duplicate story must not reach voice generation"),
     )
 
