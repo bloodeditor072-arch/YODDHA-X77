@@ -1,25 +1,41 @@
-"""Plan distinct AI-generated motion shots to cover a narration without looping footage."""
+"""Create distinct chronological moving-action prompts without a paid LLM."""
 from __future__ import annotations
 
 import math
 from typing import Any
 
-# Each generated Wan2.1 clip is 81 frames at 16 fps (about 5.06 seconds).
+
 DEFAULT_CLIP_SECONDS = 5.0
 
-SHOT_DIRECTIONS = (
-    "wide establishing composition; character enters the location with purposeful movement; slow camera dolly forward",
-    "medium side-tracking composition; character walks naturally while performing the scene action",
-    "close-up on the character's expressive face; subtle eye movement and a clear emotional reaction",
-    "over-the-shoulder composition; character looks toward the other people or important object in the scene",
-    "low-angle medium composition; character makes a readable hand gesture while speaking or acting",
-    "detail shot of the character's hands interacting with a relevant prop, followed by a natural head turn",
-    "three-quarter profile composition; character pauses, looks around, then continues the scene action",
-    "two-shot composition with a supporting character; natural conversational gestures and eye contact",
-    "moving follow shot from behind; character crosses the environment with believable body mechanics",
-    "medium frontal composition; character reacts to a new event with a distinct facial expression",
-    "side close-up; character makes a deliberate decision and begins a new physical action",
-    "wide closing composition; character completes the action as the camera slowly pulls back",
+# Each beat changes what the protagonist physically does, not merely the camera.
+ACTION_BEATS = (
+    "The protagonist enters the space, slows down, and takes in the situation before moving closer.",
+    "The protagonist notices a meaningful object, turns toward it, and carefully approaches it.",
+    "The protagonist reaches out, picks up or examines the relevant object, and reacts to what is discovered.",
+    "The protagonist turns toward a family member and communicates concern through clear natural gestures.",
+    "The protagonist listens closely, lowers their gaze, and responds with a restrained emotional expression.",
+    "The protagonist makes a practical decision, gathers the needed belongings, and begins carrying it out.",
+    "The protagonist completes a small but meaningful task while another character watches and responds.",
+    "The protagonist pauses after the difficult moment, takes a breath, and shows a visible change in emotion.",
+    "The protagonist shares the next step with a supporting character, who answers with a distinct gesture.",
+    "The protagonist moves through the environment carrying a relevant item, with purposeful natural body motion.",
+    "The protagonist faces the immediate consequence, acknowledges it, and chooses a constructive next action.",
+    "The protagonist finishes the scene action and transitions naturally toward the next story moment.",
+)
+
+CAMERA_DIRECTIONS = (
+    "wide establishing camera framing",
+    "medium side-tracking camera framing",
+    "expressive close-up camera framing",
+    "over-the-shoulder camera framing",
+    "low-angle medium camera framing",
+    "detail-focused camera framing",
+    "three-quarter profile camera framing",
+    "two-character camera framing",
+    "moving follow camera framing",
+    "medium frontal camera framing",
+    "side close-up camera framing",
+    "wide closing camera framing",
 )
 
 
@@ -28,10 +44,10 @@ def plan_motion_scenes(
     narration_seconds: float,
     clip_seconds: float = DEFAULT_CLIP_SECONDS,
 ) -> list[dict[str, str]]:
-    """Expand story beats into unique short shots sufficient for the full voice track.
+    """Expand chronological story beats into individually prompted action shots.
 
-    The renderer must play every generated clip once. This planner deliberately
-    creates enough separately prompted shots instead of relying on repeated clips.
+    The planner never repeats a source clip. Each output is a separate Wan prompt
+    with a distinct physical action beat and camera direction.
     """
     if not isinstance(scenes, list) or not scenes:
         raise ValueError("At least one story scene is required")
@@ -40,23 +56,44 @@ def plan_motion_scenes(
     if not math.isfinite(clip_seconds) or clip_seconds <= 0:
         raise ValueError("Clip duration must be a positive finite number")
 
-    descriptions = []
+    descriptions: list[str] = []
     for index, scene in enumerate(scenes):
-        if not isinstance(scene, dict) or not isinstance(scene.get("description"), str) or not scene["description"].strip():
+        if (
+            not isinstance(scene, dict)
+            or not isinstance(scene.get("description"), str)
+            or not scene["description"].strip()
+        ):
             raise ValueError(f"Story scene {index + 1} has no valid description")
         descriptions.append(scene["description"].strip())
 
     shot_count = math.ceil(narration_seconds / clip_seconds)
+    if shot_count > len(descriptions) * len(ACTION_BEATS):
+        raise ValueError(
+            f"{shot_count} shots exceed the offline planner capacity of "
+            f"{len(descriptions) * len(ACTION_BEATS)} distinct story-action beats"
+        )
+
     planned: list[dict[str, str]] = []
     for index in range(shot_count):
-        base = descriptions[index % len(descriptions)]
-        direction = SHOT_DIRECTIONS[index % len(SHOT_DIRECTIONS)]
-        beat_number = index + 1
-        planned.append({
-            "description": (
-                f"{base} Distinct shot {beat_number} of {shot_count}; "
-                f"camera and acting direction: {direction}. "
-                "This is a continuous moving 3D animated film shot, not a still image."
-            )
-        })
+        scene_index = min(
+            len(descriptions) - 1,
+            (index * len(descriptions)) // shot_count,
+        )
+        scene_start = math.ceil(scene_index * shot_count / len(descriptions))
+        beat_index = index - scene_start
+        action = ACTION_BEATS[beat_index]
+        camera = CAMERA_DIRECTIONS[index % len(CAMERA_DIRECTIONS)]
+        base = descriptions[scene_index]
+        prompt = (
+            f"{base} {action} Use {camera}; natural cinematic light, "
+            "continuous believable body movement, expressive face and hands, "
+            f"chronological story shot {index + 1} of {shot_count}. "
+            "Keep the same registered protagonist identity and Nepal setting. "
+            "No text, subtitles, logos, watermarks, still frames, or slideshow."
+        )
+        planned.append({"description": prompt})
+
+    fingerprints = [item["description"].casefold() for item in planned]
+    if len(fingerprints) != len(set(fingerprints)):
+        raise ValueError("Offline motion planner produced duplicate shot prompts")
     return planned
