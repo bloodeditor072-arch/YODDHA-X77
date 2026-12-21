@@ -564,7 +564,8 @@ def test_workflow_has_guarded_daily_production():
     assert 'cron: "0 23 * * *"' in workflow
     assert "github.ref == 'refs/heads/main'" in workflow
     assert "github.event_name == 'workflow_dispatch' && inputs.publish" in workflow
-    assert "vars.ENABLE_REAL_PUBLISHING == 'true'" in workflow
+    assert "github.event_name == 'schedule'" in workflow
+    assert "YOUTUBE_PRIVACY_STATUS: public" in workflow
     assert "contains(github.event.head_commit.message, '[gpu-render]')" in workflow
 
 
