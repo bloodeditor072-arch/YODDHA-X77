@@ -82,7 +82,7 @@ class Settings:
             video_api_url=values.get("VIDEO_API_URL", "https://api.replicate.com/v1").strip(),
             youtube_client_secrets=Path(values.get("YOUTUBE_CLIENT_SECRETS", ".credentials/client_secrets.json")),
             youtube_token=Path(values.get("YOUTUBE_TOKEN", ".credentials/youtube-token.json")),
-            youtube_privacy_status=values.get("YOUTUBE_PRIVACY_STATUS") or "private",
+            youtube_privacy_status=values.get("YOUTUBE_PRIVACY_STATUS") or "public",
             categories=categories,
             output_directory=Path(values.get("OUTPUT_DIRECTORY", "artifacts")),
             state_directory=Path(values.get("STATE_DIRECTORY", ".state")),
