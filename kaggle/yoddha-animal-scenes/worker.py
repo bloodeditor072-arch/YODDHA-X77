@@ -173,10 +173,14 @@ def run(story_path: Path = STORY, output_dir: Path = ROOT, test_mode: bool | Non
             "frames": frames_count, "steps": steps, "seed": scene_seed(index),
         }, sort_keys=True)
         fingerprint = hashlib.sha256(fingerprint_payload.encode()).hexdigest()
-        if completed.get(key) == fingerprint and destination.is_file():
+        if (
+            completed.get(key) == fingerprint
+            and destination.is_file()
+            and float(manifest.get("motion_scores", {}).get(key, 0)) >= 2.0
+        ):
             try:
                 validate_mp4(destination)
-                print(f"RESUME: validated existing {destination}")
+                print(f"RESUME: validated existing moving scene {destination}")
                 generated.append(destination)
                 continue
             except RuntimeError:
