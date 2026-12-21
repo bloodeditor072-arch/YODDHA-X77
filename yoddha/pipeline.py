@@ -1279,32 +1279,11 @@ def run_pipeline(settings: Settings, publish=False):
                 f"AI STORY FAILED; USING LOCAL NEPALI FALLBACK: "
                 f"{type(error).__name__}: {error}"
             )
-            fallback_categories = {
-                "comedy": "नैतिक कथा",
-                "emotional": "लोककथा",
-                "horror": "रहस्य कथा",
-                "ai_animals": "लोककथा",
-                "love_family": "लोककथा",
-                "moral": "नैतिक कथा",
-            }
-            story = generate_local_story(
-                fallback_categories.get(story_style, "नैतिक कथा")
-            )
+            story = generate_local_story("दुःखद भावनात्मक पारिवारिक कथा")
             print("STORY SOURCE: LOCAL FALLBACK")
 
     else:
-        fallback_categories = {
-            "comedy": "नैतिक कथा",
-            "emotional": "लोककथा",
-            "horror": "रहस्य कथा",
-            "ai_animals": "लोककथा",
-            "love_family": "लोककथा",
-            "moral": "नैतिक कथा",
-        }
-        fallback_style = selected["story_style"] if selected else "moral"
-        fallback_category = fallback_categories.get(
-            fallback_style, "नैतिक कथा"
-        )
+        fallback_category = "दुःखद भावनात्मक पारिवारिक कथा"
         story = generate_local_story(fallback_category)
         if selected:
             story["trend_inspiration"] = selected["title"]
