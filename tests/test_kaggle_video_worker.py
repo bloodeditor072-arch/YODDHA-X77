@@ -37,9 +37,29 @@ def test_mp4_validation_checks_ffprobe_video_stream(monkeypatch, tmp_path):
     path = tmp_path / "scene-001.mp4"
     path.write_bytes(b"x" * 1100)
     class Result:
-        stdout = json.dumps({"streams": [{"codec_type": "video", "codec_name": "h264"}], "format": {"format_name": "mov,mp4,m4a", "duration": "0.5"}})
+        stdout = json.dumps({"streams": [{"codec_type": "video", "codec_name": "h264"}], "format": {"format_name": "mov,mp4,m4a", "duration": "5.0625"}})
     monkeypatch.setattr(worker.subprocess, "run", lambda *args, **kwargs: Result())
     assert worker.validate_mp4(path)["streams"][0]["codec_type"] == "video"
+
+
+def test_mp4_validation_rejects_short_test_clip(monkeypatch, tmp_path):
+    path = tmp_path / "scene-001.mp4"
+    path.write_bytes(b"x" * 1100)
+    class Result:
+        stdout = json.dumps({
+            "streams": [{"codec_type": "video", "codec_name": "h264"}],
+            "format": {"format_name": "mov,mp4,m4a", "duration": "1.0625"},
+        })
+    monkeypatch.setattr(worker.subprocess, "run", lambda *args, **kwargs: Result())
+    with pytest.raises(RuntimeError, match="Rejecting short/test clips"):
+        worker.validate_mp4(path)
+
+
+def test_scene_seeds_are_deterministic_and_distinct():
+    seeds = [worker.scene_seed(index) for index in range(1, 97)]
+    assert len(set(seeds)) == 96
+    assert seeds[0] == worker.SEED
+    assert seeds[-1] == worker.SEED + 95
 
 
 def test_mp4_validation_rejects_container_without_video_stream(monkeypatch, tmp_path):
