@@ -29,7 +29,6 @@ from yoddha.youtube import (
     build_youtube_service, content_hash, upload_thumbnail as upload_youtube_thumbnail,
     upload_video as upload_youtube,
 )
-from yoddha.tiktok import upload_video as upload_tiktok
 
 
 DRY_RUN_STORY = {
@@ -1086,43 +1085,6 @@ def _publish_youtube(settings, store, story, video_path):
 
 
 
-def _publish_tiktok(settings, store, story, video_path):
-    """Upload the finished video to TikTok using the configured privacy level."""
-    if not settings.tiktok_access_token.strip():
-        return {"status": "skipped", "reason": "TIKTOK_ACCESS_TOKEN is not configured"}
-    if settings.tiktok_privacy_level not in {
-        "PUBLIC_TO_EVERYONE", "MUTUAL_FOLLOW_FRIENDS",
-        "FOLLOWER_OF_CREATOR", "SELF_ONLY",
-    }:
-        raise PipelineError("Invalid TIKTOK_PRIVACY_LEVEL")
-
-    digest = content_hash(video_path)
-    previous = store.uploads().get(digest, {}).get("tiktok", {})
-    if previous.get("status") in {"PUBLISH_COMPLETE", "uploaded"} and previous.get("publish_id"):
-        return previous
-    if previous and not previous.get("publish_id"):
-        raise PipelineError(
-            "Previous TikTok upload has no publish ID. Check TikTok before retrying "
-            "to avoid duplicate uploads."
-        )
-
-    def remember(publish_id):
-        store.update_upload(
-            digest, "tiktok",
-            {"status": "uploading", "publish_id": publish_id},
-        )
-
-    result = upload_tiktok(
-        settings.tiktok_access_token,
-        video_path,
-        story["title"],
-        privacy_level=settings.tiktok_privacy_level,
-        existing_publish_id=previous.get("publish_id"),
-        on_initialized=remember,
-    )
-    store.update_upload(digest, "tiktok", result)
-    return result
-
 
 def _create_youtube_shorts(settings, story, video_path):
     """Create exactly one portrait YouTube Short from the master video."""
@@ -1453,13 +1415,6 @@ def run_pipeline(settings: Settings, publish=False):
         result["youtube_shorts"] = _publish_youtube_shorts(
             settings, store, story, video_path
         )
-        if settings.tiktok_access_token.strip():
-            result["tiktok"] = _publish_tiktok(settings, store, story, video_path)
-        else:
-            result["tiktok"] = {
-                "status": "skipped",
-                "reason": "TIKTOK_ACCESS_TOKEN is not configured",
-            }
         result["published"] = True
         result["status"] = "published"
 
