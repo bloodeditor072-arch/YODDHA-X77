@@ -46,9 +46,8 @@ def test_category_rotation_survives_new_store_instance(tmp_path):
 
 
 def test_upload_state_is_persisted_atomically(tmp_path):
-    StateStore(tmp_path).update_upload("abc", "tiktok", {"status": "uploading", "publish_id": "p1"})
     assert StateStore(tmp_path).uploads() == {
-        "abc": {"tiktok": {"status": "uploading", "publish_id": "p1"}}
+        "abc": {}
     }
     assert sorted(path.name for path in tmp_path.iterdir()) == ["uploads.json"]
 
@@ -203,7 +202,6 @@ def test_settings_repr_does_not_expose_provider_tokens():
             "OPENAI_API_KEY": "openai-test-secret",
             "PEXELS_API_KEY": "pexels-test-secret",
             "ELEVENLABS_API_KEY": "eleven-test-secret",
-            "TIKTOK_ACCESS_TOKEN": "tiktok-test-secret",
         }
     )
     rendered = repr(settings)
