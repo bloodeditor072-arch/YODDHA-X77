@@ -63,7 +63,7 @@ def valid_online_story(scene_count=12):
     traits = character_identity("red panda")
     scene = (f"{traits['name']} the {traits['species']} {identity_prompt(traits)}, leading the rescue through a forest beside a river; "
              "wide camera framing captures the action in warm natural lighting.")
-    return {"title": "मित्राको यात्रा", "narration": "कथा " * 975, "animal": traits["species"],
+    return {"title": "मित्राको यात्रा", "narration": "कथा " * 1250, "animal": traits["species"],
             "character": traits, "scenes": [{"description": scene} for _ in range(scene_count)]}
 
 
@@ -123,7 +123,7 @@ def test_story_generation_uses_openai_compatible_chat_contract(monkeypatch):
     assert observed["body"]["model"] == "test-model"
     assert observed["body"]["messages"][1]["content"] == "कथा विधा: लोककथा"
     assert "नेपाली देवनागरीमा" in observed["body"]["messages"][0]["content"]
-    assert len(story["narration"].split()) == 975
+    assert len(story["narration"].split()) == 1250
 
 
 def test_story_generation_rejects_missing_narration(monkeypatch):
