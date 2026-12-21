@@ -19,6 +19,25 @@ Optional repository variables:
 
 Do not paste API tokens into source files, notebooks, commits, or chat messages.
 
+
+## One-time YouTube OAuth setup (Mac)
+
+1. In Google Cloud Console, create/select a project and enable **YouTube Data API v3**.
+2. Configure the OAuth consent screen. While the app is in Testing, add the Google account that owns the YouTube channel as a test user.
+3. Create an OAuth Client ID of type **Desktop app** and download its JSON file.
+4. In the repository folder on your Mac, save that download as `.credentials/client_secrets.json`. The `.credentials/` directory is ignored by Git.
+5. Install the project and run this command from the repository folder. It opens Google's consent page in your browser and writes a local token with upload/read-only scopes:
+
+```bash
+python -m pip install -e .
+python -c "from pathlib import Path; from yoddha.youtube import build_youtube_service; build_youtube_service(Path('.credentials/client_secrets.json'), Path('.credentials/youtube-token.json'))"
+```
+
+6. In GitHub **Settings → Secrets and variables → Actions**, create repository secrets named `YOUTUBE_CLIENT_SECRETS_JSON` and `YOUTUBE_TOKEN_JSON`. Copy the complete contents of the two local JSON files into their matching secret fields. Never commit or send these files in chat.
+7. Keep `ENABLE_REAL_PUBLISHING` unset/false until the finished movie has been watched and approved. The upload code verifies that YouTube reports the requested `private` privacy status.
+
+If Google's consent screen remains in Testing, refresh-token lifetime can be limited; re-authorize if Google later rejects the stored token. Do not enable public publishing just to test OAuth.
+
 ## Kaggle requirements
 
 The account must have Kaggle API access and an available NVIDIA T4 GPU quota. The project kernel is configured as:
