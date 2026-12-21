@@ -1,6 +1,6 @@
 """Orchestrate the Wan2.1 Kaggle GPU worker and validate every returned scene."""
 from __future__ import annotations
-import json, os, re, shutil, subprocess, time
+import hashlib, json, os, re, shutil, subprocess, time
 from pathlib import Path
 from typing import Any
 
@@ -100,6 +100,7 @@ class KaggleWanVideoProvider:
                     "refusing still or unverified footage"
                 )
         paths: list[Path] = []
+        clip_hashes: dict[str, str] = {}
         for index in range(1, len(scenes) + 1):
             path = output_dir / "yoddha-output" / f"scene-{index:03}.mp4"
             if not path.is_file() or path.stat().st_size < 1024:
@@ -120,6 +121,13 @@ class KaggleWanVideoProvider:
                     "expected a genuine ~5-second AI clip. Refusing to stretch, "
                     "freeze, or loop a short/test clip."
                 )
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            if digest in clip_hashes:
+                raise RuntimeError(
+                    f"Kaggle scenes {clip_hashes[digest]} and {path.name} are byte-identical; "
+                    "refusing repeated footage in the final movie."
+                )
+            clip_hashes[digest] = path.name
             target = directory / path.name
             shutil.copy2(path, target)
             paths.append(target)
