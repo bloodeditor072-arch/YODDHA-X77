@@ -1,5 +1,7 @@
 import json
 import subprocess
+
+import pytest
 from pathlib import Path
 
 from yoddha.kaggle_video import KaggleWanVideoProvider
@@ -62,3 +64,55 @@ def test_provider_versions_current_worker_dataset_before_kernel_push(monkeypatch
     uploaded_worker = tmp_path / "output/.kaggle-worker-dataset/worker.py"
     assert uploaded_worker.read_text(encoding="utf-8") == current_worker.read_text(encoding="utf-8")
     assert len(outputs) == 1 and outputs[0].is_file()
+
+
+
+def test_provider_rejects_short_test_scene_before_render(monkeypatch, tmp_path):
+    root = tmp_path / "project"
+    (root / "kaggle-dataset-upload/yoddha-story").mkdir(parents=True)
+    (root / "kaggle-dataset-upload/yoddha-worker").mkdir(parents=True)
+    (root / "kaggle/yoddha-animal-scenes").mkdir(parents=True)
+    (root / "kaggle-dataset-upload/yoddha-story/dataset-metadata.json").write_text(
+        json.dumps({"id": "owner/story"}), encoding="utf-8"
+    )
+    (root / "kaggle-dataset-upload/yoddha-worker/dataset-metadata.json").write_text(
+        json.dumps({"id": "owner/worker"}), encoding="utf-8"
+    )
+    (root / "kaggle/yoddha-animal-scenes/worker.py").write_text(
+        "CURRENT_WORKER_REVISION = 'latest'\n", encoding="utf-8"
+    )
+    monkeypatch.setenv("KAGGLE_USERNAME", "test-user")
+    monkeypatch.setenv("KAGGLE_KEY", "test-key")
+
+    def fake_command(self, args, timeout=1800):
+        if args[:2] == ["kernels", "status"]:
+            return "COMPLETE"
+        if args[:2] == ["kernels", "output"]:
+            output = Path(args[-1]) / "yoddha-output"
+            output.mkdir(parents=True)
+            (output / "manifest.json").write_text(
+                json.dumps({"test_mode": False, "completed": {"scene-001": "abc"}}),
+                encoding="utf-8",
+            )
+            (output / "scene-001.mp4").write_bytes(b"x" * 2048)
+        return "ok"
+
+    monkeypatch.setattr(KaggleWanVideoProvider, "_run", fake_command)
+    monkeypatch.setattr(
+        subprocess, "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(
+            args[0], 0,
+            stdout=json.dumps({
+                "streams": [{"codec_type": "video", "codec_name": "h264"}],
+                "format": {"duration": "1.0625"},
+            }),
+            stderr="",
+        ),
+    )
+    provider = KaggleWanVideoProvider(project_root=root)
+    story = {
+        "id": "story-1", "character": {"name": "Mira"},
+        "scenes": [{"description": "Mira walks through a village"}],
+    }
+    with pytest.raises(RuntimeError, match="Refusing to stretch"):
+        provider.generate(story, tmp_path / "output")
