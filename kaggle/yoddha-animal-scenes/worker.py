@@ -124,7 +124,7 @@ def run(story_path: Path = STORY, output_dir: Path = ROOT, test_mode: bool | Non
         fingerprint_payload = json.dumps({
             "model": MODEL_ID, "prompt": prompt, "test_mode": active_test,
             "width": WIDTH, "height": HEIGHT, "fps": FPS,
-            "frames": frames_count, "steps": steps, "seed": SEED + index,
+            "frames": frames_count, "steps": steps, "seed": SEED,
         }, sort_keys=True)
         fingerprint = hashlib.sha256(fingerprint_payload.encode()).hexdigest()
         if completed.get(key) == fingerprint and destination.is_file():
@@ -135,7 +135,7 @@ def run(story_path: Path = STORY, output_dir: Path = ROOT, test_mode: bool | Non
                 continue
             except RuntimeError:
                 pass
-        generator = torch.Generator(device="cuda").manual_seed(SEED + index)
+        generator = torch.Generator(device="cuda").manual_seed(SEED)
         import ftfy
         import diffusers.pipelines.wan.pipeline_wan as wan_pipeline
         wan_pipeline.ftfy = ftfy
