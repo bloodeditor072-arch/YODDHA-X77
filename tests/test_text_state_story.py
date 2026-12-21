@@ -213,3 +213,66 @@ def test_settings_repr_does_not_expose_provider_tokens():
     )
     rendered = repr(settings)
     assert "test-secret" not in rendered
+
+
+def test_ai_motion_shot_expansion_requires_exact_unique_action_shots(monkeypatch):
+    from yoddha.story import generate_motion_scenes
+
+    identity = {
+        "name": "Mina",
+        "species": "Cat",
+        "gender": "female",
+        "face": "round face",
+        "fur_colors": "silver gray",
+        "body_shape": "small",
+        "clothes": "teal coat",
+        "accessories": "red scarf",
+        "voice": "soft",
+        "personality": "kind",
+    }
+    scenes = [
+        {"description": f"Mina the Cat completes story action number {i} in a Nepali home, camera framing and soft light."}
+        for i in range(1, 5)
+    ]
+    response = {
+        "choices": [{
+            "message": {
+                "content": json.dumps({"scenes": scenes})
+            }
+        }]
+    }
+    monkeypatch.setattr("yoddha.story.request_json", lambda *args, **kwargs: response)
+    story = {
+        "title": "A Nepali family story",
+        "narration": "A long story about a family.",
+        "character": identity,
+        "scenes": [{"description": "Mina helps her mother in their home."}],
+    }
+    result = generate_motion_scenes("https://example.com/v1", "key", "model", story, 4)
+    assert len(result) == 4
+    assert len({item["description"] for item in result}) == 4
+
+
+def test_ai_motion_shot_expansion_rejects_duplicate_shots(monkeypatch):
+    from yoddha.story import generate_motion_scenes
+
+    identity = {"name": "Mina", "species": "Cat"}
+    duplicate = "Mina the Cat walks through the village, camera follows, warm light."
+    response = {
+        "choices": [{
+            "message": {
+                "content": json.dumps({
+                    "scenes": [{"description": duplicate}, {"description": duplicate}]
+                })
+            }
+        }]
+    }
+    monkeypatch.setattr("yoddha.story.request_json", lambda *args, **kwargs: response)
+    story = {
+        "title": "Story",
+        "narration": "Story narration.",
+        "character": identity,
+        "scenes": [{"description": "Mina walks home."}],
+    }
+    with pytest.raises(ProviderError, match="duplicates another shot"):
+        generate_motion_scenes("https://example.com/v1", "key", "model", story, 2)
