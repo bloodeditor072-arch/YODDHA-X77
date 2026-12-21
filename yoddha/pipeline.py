@@ -1272,6 +1272,12 @@ def run_pipeline(settings: Settings, publish=False):
             "published": False,
         }
 
+    if settings.image_fallback == "stock":
+        raise PipelineError(
+            "Stock footage fallback is disabled by the YODDHA-X77 AI-only policy. "
+            "Configure a supported AI video provider; never substitute downloaded footage."
+        )
+
     settings.require_production_credentials()
 
     store = StateStore(settings.state_directory)
@@ -1425,15 +1431,16 @@ def run_pipeline(settings: Settings, publish=False):
         story["thumbnail"] = str(thumbnail_path)
         story_file.write_text(json.dumps(story, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     elif settings.image_fallback == "stock":
-        print("IMAGE FALLBACK: STOCK VIDEO (explicitly enabled by IMAGE_FALLBACK=stock)")
-        for index, scene in enumerate(story["scenes"]):
-            path = story_directory / f"scene-{index + 1:03}.mp4"
-            _create_scene_video(scene.get("description", "Nepal story scene"), path, settings.pexels_api_key, index)
-            if not path.is_file() or path.stat().st_size < 1024:
-                raise PipelineError(f"Stock fallback scene {index + 1} is missing or invalid")
-            video_paths.append(path)
+        raise PipelineError(
+            "Stock footage fallback is disabled by the YODDHA-X77 AI-only policy. "
+            "Configure a supported AI video provider; never substitute downloaded footage."
+        )
     else:
-        raise PipelineError("No scene provider is configured. For local AI moving video set VIDEO_PROVIDER=shutter (optionally SHUTTER_BIN and SHUTTER_MODEL), or use VIDEO_PROVIDER=replicate with VIDEO_API_TOKEN and VIDEO_MODEL_VERSION. Still-image options remain IMAGE_PROVIDER=kaggle or sd-webui; stock footage requires explicit IMAGE_FALLBACK=stock.")
+        raise PipelineError(
+            "No AI scene provider is configured. Use VIDEO_PROVIDER=kaggle, "
+            "VIDEO_PROVIDER=shutter, or VIDEO_PROVIDER=replicate. "
+            "Production must fail rather than use stock footage or still-image slideshows."
+        )
 
 
     _create_video_thumbnail(settings, story, video_paths, story_directory, story_file)
