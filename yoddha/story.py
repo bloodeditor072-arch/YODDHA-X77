@@ -2,6 +2,7 @@ import json
 import re
 import random
 import uuid
+from difflib import SequenceMatcher
 from datetime import datetime, timezone
 from typing import Any
 
@@ -238,16 +239,21 @@ def generate_motion_scenes(
 
     normalized = []
     fingerprints = set()
+    normalized_texts = []
     for index, item in enumerate(generated, 1):
         description = item.get("description") if isinstance(item, dict) else None
-        if not isinstance(description, str) or len(description.split()) < 20:
-            raise ProviderError(f"AI motion shot {index} is missing a detailed action description")
+        if not isinstance(description, str) or not 25 <= len(description.split()) <= 45:
+            raise ProviderError(f"AI motion shot {index} must contain 25–45 words of detailed action")
         if not description.isascii():
             raise ProviderError(f"AI motion shot {index} must use English visual instructions")
         lowered = " ".join(description.lower().split())
-        if lowered in fingerprints:
-            raise ProviderError(f"AI motion shot {index} duplicates another shot")
+        if lowered in fingerprints or any(
+            SequenceMatcher(None, lowered, previous).ratio() >= 0.90
+            for previous in normalized_texts
+        ):
+            raise ProviderError(f"AI motion shot {index} duplicates or closely paraphrases another shot")
         fingerprints.add(lowered)
+        normalized_texts.append(lowered)
         if character["name"].lower() not in lowered and character["species"].lower() not in lowered:
             raise ProviderError(f"AI motion shot {index} omits the registered protagonist")
         if "camera" not in lowered or "light" not in lowered:
