@@ -1306,7 +1306,7 @@ def run_pipeline(settings: Settings, publish=False):
             story.setdefault("category", "Kaggle GPU generated")
         except (OSError, json.JSONDecodeError, ValueError) as error:
             raise PipelineError(f"Could not load Kaggle story JSON: {error}") from error
-    else:
+    elif settings.story_provider == "api":
         try:
             topics = fetch_trending_topics(30)
         except Exception as error:
@@ -1322,27 +1322,28 @@ def run_pipeline(settings: Settings, publish=False):
 
     if settings.image_provider == "kaggle":
         pass
-    elif settings.openai_api_key.strip():
+    elif settings.story_provider == "offline":
+        # Free-only route: deterministic local Nepali story generation.
+        # This path makes no external LLM/API request.
+        story = generate_local_story("दुःखद भावनात्मक पारिवारिक कथा")
+        print("STORY SOURCE: OFFLINE LOCAL NEPALI STORY ENGINE")
+    elif settings.story_provider == "api" and settings.openai_api_key.strip():
         # Channel editorial direction: original tear-jerking family/social dramas only.
-        # Use a matching emotional trend when available; never switch to unrelated genres.
         story_style = "emotional"
         story_topic = selected["title"] if selected else None
 
         try:
-            story = _generate_long_ai_story(
-                settings, story_style, story_topic
-            )
-            print("STORY SOURCE: AI")
+            story = _generate_long_ai_story(settings, story_style, story_topic)
+            print("STORY SOURCE: CONFIGURED AI API")
         except Exception as error:
             raise PipelineError(
                 "AI story generation failed. Production is stopped; "
-                "local/offline story fallback is forbidden."
+                "no offline fallback is permitted unless STORY_PROVIDER=offline is explicitly selected."
             ) from error
-
     else:
         raise PipelineError(
-            "OPENAI_API_KEY is required for original AI story generation. "
-            "Production is stopped; local/offline story fallback is forbidden."
+            "OPENAI_API_KEY is required when STORY_PROVIDER=api. Set STORY_PROVIDER=offline "
+            "to use the no-paid-API story engine, or configure an explicitly approved API provider."
         )
 
     # Fingerprint the original generated narration before adding channel branding,
@@ -1372,18 +1373,33 @@ def run_pipeline(settings: Settings, publish=False):
         )
     shot_count = math.ceil(voice_duration / 5.0)
     try:
-        story["scenes"] = generate_motion_scenes(
-            settings.openai_base_url,
-            settings.openai_api_key,
-            settings.openai_model,
-            story,
-            shot_count,
-        )
+        if settings.story_provider == "offline":
+            story["scenes"] = plan_motion_scenes(
+                story["scenes"],
+                voice_duration,
+            )
+            print(
+                f"OFFLINE MOTION PLANNER: {len(story['scenes'])} individually prompted "
+                f"action shots for {voice_duration:.1f}s narration"
+            )
+        else:
+            story["scenes"] = generate_motion_scenes(
+                settings.openai_base_url,
+                settings.openai_api_key,
+                settings.openai_model,
+                story,
+                shot_count,
+            )
+            print(
+                f"AI MOTION SHOTS: {len(story['scenes'])} distinct story-action prompts "
+                f"for {voice_duration:.1f}s narration"
+            )
     except Exception as error:
         raise PipelineError(
-            "AI motion-shot expansion failed. Production is stopped; "
-            "repeating the original scene prompts with camera-only variations is forbidden."
+            "Motion-shot planning failed. Production is stopped; "
+            "repeating clips or substituting stock footage is forbidden."
         ) from error
+
     story_file.write_text(
         json.dumps(story, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
