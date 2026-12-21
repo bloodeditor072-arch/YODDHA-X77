@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from yoddha.errors import PipelineError
+from yoddha.subtitles import write_srt
 
 Runner = Callable[..., subprocess.CompletedProcess]
 
