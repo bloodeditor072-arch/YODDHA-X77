@@ -555,3 +555,25 @@ def test_workflow_has_guarded_daily_production():
     assert "github.ref == 'refs/heads/main'" in workflow
     assert "github.event_name == 'workflow_dispatch' && inputs.publish" in workflow
     assert "vars.ENABLE_REAL_PUBLISHING" not in workflow
+
+
+def test_video_validation_enforces_long_form_minimum_duration(tmp_path):
+    video = tmp_path / "video.mp4"
+    video.write_bytes(b"x" * 2048)
+    metadata = {
+        "streams": [
+            {"codec_type": "video", "codec_name": "h264", "width": 1080, "height": 1920,
+             "avg_frame_rate": "30/1", "duration": "300.0"},
+            {"codec_type": "audio", "codec_name": "aac", "sample_rate": "44100", "channels": 1,
+             "duration": "300.0"},
+        ],
+        "format": {"duration": "300.0", "size": str(video.stat().st_size)},
+    }
+    def runner(command, **kwargs):
+        if command[0] == "ffmpeg" and "volumedetect" in command:
+            return subprocess.CompletedProcess(command, 0, stdout="", stderr="mean_volume: -20 dB\\nmax_volume: -3 dB\\n")
+        if command[0] == "ffmpeg":
+            return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+        return subprocess.CompletedProcess(command, 0, stdout=json.dumps(metadata), stderr="")
+    with pytest.raises(PipelineError, match="outside the allowed range"):
+        render.validate_video(video, runner=runner, min_duration=480, max_duration=600)
