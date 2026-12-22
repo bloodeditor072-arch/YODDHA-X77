@@ -23,7 +23,45 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  preflight:
+    # Runs on a manual dispatch even when GPU production is not authorized.
+    # No Kaggle credentials, external AI API, GPU, or publishing is used here.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install application and test dependencies
+        run: |
+          python -m pip install -e ".[test]"
+
+      - name: Validate Wan2.1 notebook structure
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          notebook = json.loads(Path("kaggle/yoddha-animal-scenes/yoddha-animal-scenes.ipynb").read_text(encoding="utf-8"))
+          assert notebook.get("nbformat") == 4
+          cells = notebook.get("cells")
+          assert isinstance(cells, list) and cells
+          source = "\n".join("".join(cell.get("source", [])) for cell in cells)
+          assert "TEST_MODE" in source
+          assert "runpy.run_path" in source
+          print("Wan2.1 notebook JSON and worker entry point: valid")
+          PY
+
   produce:
+    needs: preflight
     # Only manually approved free-only runs are allowed; paid providers are disabled.
     if: github.event_name == 'workflow_dispatch' && inputs.free_only == true
     runs-on: ubuntu-latest

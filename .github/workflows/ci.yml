@@ -22,6 +22,17 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e ".[test]"
+      - name: Validate Wan2.1 notebook JSON
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          path = Path("kaggle/yoddha-animal-scenes/yoddha-animal-scenes.ipynb")
+          notebook = json.loads(path.read_text(encoding="utf-8"))
+          assert notebook.get("nbformat") == 4
+          assert isinstance(notebook.get("cells"), list) and notebook["cells"]
+          print("Wan2.1 notebook JSON: valid")
+          PY
       - name: Compile Python
         run: python -m compileall -q yoddha kaggle/yoddha-animal-scenes/worker.py tests
       - name: Run tests
