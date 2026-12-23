@@ -74,7 +74,7 @@ class KaggleWanVideoProvider:
             last_status = self._run(["kernels", "status", self.kernel_id], timeout=120)
             upper = last_status.upper()
             status_matches = re.findall(
-                r"(?:^|[.\s])(COMPLETE|ERROR|CANCELLED|CANCELED|FAILED)(?:$|\s)",
+                r"\b(COMPLETE|ERROR|CANCELLED|CANCELED|FAILED)\b",
                 upper,
             )
             terminal_status = status_matches[-1] if status_matches else ""
