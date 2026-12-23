@@ -176,3 +176,47 @@ def test_provider_rejects_byte_identical_repeated_scene_clips(monkeypatch, tmp_p
     }
     with pytest.raises(RuntimeError, match="byte-identical"):
         provider.generate(story, tmp_path / "output")
+
+
+def test_provider_includes_kaggle_kernel_logs_when_kernel_errors(monkeypatch, tmp_path):
+    root = tmp_path / "project"
+    (root / "kaggle-dataset-upload/yoddha-story").mkdir(parents=True)
+    (root / "kaggle-dataset-upload/yoddha-worker").mkdir(parents=True)
+    (root / "kaggle/yoddha-animal-scenes").mkdir(parents=True)
+    (root / "kaggle-dataset-upload/yoddha-story/dataset-metadata.json").write_text(
+        json.dumps({"id": "owner/story"}), encoding="utf-8"
+    )
+    (root / "kaggle-dataset-upload/yoddha-worker/dataset-metadata.json").write_text(
+        json.dumps({"id": "owner/worker"}), encoding="utf-8"
+    )
+    (root / "kaggle/yoddha-animal-scenes/worker.py").write_text(
+        "CURRENT_WORKER_REVISION = 'latest'\n", encoding="utf-8"
+    )
+    monkeypatch.setenv("KAGGLE_USERNAME", "test-user")
+    monkeypatch.setenv("KAGGLE_KEY", "test-key")
+
+    calls = []
+
+    def fake_command(self, args, timeout=1800):
+        calls.append(list(args))
+        if args[:2] == ["kernels", "status"]:
+            return 'owner/kernel has status "KernelWorkerStatus.ERROR"'
+        if args[:2] == ["kernels", "logs"]:
+            return "RuntimeError: CUDA out of memory while loading WanPipeline"
+        return "ok"
+
+    monkeypatch.setattr(KaggleWanVideoProvider, "_run", fake_command)
+    provider = KaggleWanVideoProvider(project_root=root)
+    story = {
+        "id": "story-1",
+        "character": {"name": "Mira"},
+        "scenes": [{"description": "Mira walks through a village"}],
+    }
+
+    with pytest.raises(RuntimeError) as error:
+        provider.generate(story, tmp_path / "output")
+
+    assert "KernelWorkerStatus.ERROR" in str(error.value)
+    assert "Kaggle kernel execution logs" in str(error.value)
+    assert "CUDA out of memory" in str(error.value)
+    assert ["kernels", "logs", provider.kernel_id] in calls

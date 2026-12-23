@@ -57,23 +57,40 @@ class KaggleWanVideoProvider:
         kernel_dir = self.root / "kaggle/yoddha-animal-scenes"
         self._run(["kernels", "push", "-p", str(kernel_dir)], timeout=1800)
 
+        def kernel_diagnostics(status_output: str) -> str:
+            """Fetch the notebook's actual execution logs when Kaggle reports failure."""
+            try:
+                logs = self._run(["kernels", "logs", self.kernel_id], timeout=180)
+            except (RuntimeError, subprocess.TimeoutExpired) as error:
+                logs = f"Kaggle kernel logs could not be retrieved: {error}"
+            return (
+                "Kaggle kernel status:\n" + status_output[-12000:]
+                + "\nKaggle kernel execution logs:\n" + logs[-20000:]
+            )
+
         deadline = time.monotonic() + self.timeout_seconds
         last_status = ""
         while time.monotonic() < deadline:
             last_status = self._run(["kernels", "status", self.kernel_id], timeout=120)
             upper = last_status.upper()
             status_matches = re.findall(
-                r"(?:^|[.\s])(COMPLETE|ERROR|CANCELLED|CANCELED|FAILED)(?:$|\s)",
+                r"\b(COMPLETE|ERROR|CANCELLED|CANCELED|FAILED)\b",
                 upper,
             )
             terminal_status = status_matches[-1] if status_matches else ""
             if terminal_status == "COMPLETE":
                 break
             if terminal_status in {"ERROR", "CANCELLED", "CANCELED", "FAILED"}:
-                raise RuntimeError("Kaggle GPU kernel did not complete:\n" + last_status[-12000:])
+                raise RuntimeError(
+                    "Kaggle GPU kernel did not complete.\n"
+                    + kernel_diagnostics(last_status)
+                )
             time.sleep(60)
         else:
-            raise TimeoutError(f"Kaggle GPU generation exceeded {self.timeout_seconds} seconds. Last status: {last_status}")
+            raise TimeoutError(
+                f"Kaggle GPU generation exceeded {self.timeout_seconds} seconds.\n"
+                + kernel_diagnostics(last_status)
+            )
 
         output_dir = directory / "kaggle-wan-output"
         if output_dir.exists():
