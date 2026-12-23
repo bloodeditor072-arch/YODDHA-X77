@@ -1255,6 +1255,42 @@ def _generate_long_ai_story(settings, story_style, story_topic):
         f"AI story too short after 3 attempts: {last_word_count} words"
     )
 
+def _synthesize_narration_with_duration(text: str, destination: Path, ffprobe: str) -> float:
+    """Generate free Nepali narration and adjust its speaking rate from measured duration."""
+    target_seconds = 570.0
+    minimum_seconds, maximum_seconds = 480.0, 600.0
+    current_rate = 8
+    edge_voice(text, destination)
+    duration = media_duration(destination, ffprobe)
+
+    # Edge TTS duration varies with the actual Nepali text. Measure each render and
+    # adjust only when necessary; never send an out-of-range narration to the GPU.
+    for _ in range(3):
+        if minimum_seconds <= duration <= maximum_seconds:
+            return duration
+
+        estimated_rate = round(
+            ((1.0 + current_rate / 100.0) * duration / target_seconds - 1.0) * 100
+        )
+        next_rate = max(-5, min(25, estimated_rate))
+        if next_rate == current_rate:
+            next_rate = max(-5, min(25, current_rate + (2 if duration > maximum_seconds else -2)))
+        if next_rate == current_rate:
+            break
+
+        current_rate = next_rate
+        edge_voice(text, destination, rate=f"{current_rate:+d}%")
+        duration = media_duration(destination, ffprobe)
+
+    if not minimum_seconds <= duration <= maximum_seconds:
+        raise PipelineError(
+            f"Narration audio is {duration:.1f}s after measured TTS pacing retries; "
+            "long-form production requires 8–10 minutes (480–600s). "
+            "Refusing to spend GPU time on an incorrectly sized story."
+        )
+    return duration
+
+
 def run_pipeline(settings: Settings, publish=False):
     if settings.dry_run and publish:
         raise PipelineError("Dry-run mode cannot publish videos")
@@ -1364,13 +1400,9 @@ def run_pipeline(settings: Settings, publish=False):
     )
 
     voice_path = story_directory / "narration.mp3"
-    edge_voice(story["narration"], voice_path)
-    voice_duration = media_duration(voice_path, settings.ffprobe)
-    if not 480 <= voice_duration <= 600:
-        raise PipelineError(
-            f"Narration audio is {voice_duration:.1f}s; long-form production requires "
-            "8–10 minutes (480–600s). Refusing to spend GPU time on an incorrectly sized story."
-        )
+    voice_duration = _synthesize_narration_with_duration(
+        story["narration"], voice_path, settings.ffprobe
+    )
     shot_count = math.ceil(voice_duration / 5.0)
     try:
         if settings.story_provider == "offline":
