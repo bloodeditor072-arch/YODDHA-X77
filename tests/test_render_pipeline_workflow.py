@@ -565,8 +565,9 @@ def test_duplicate_story_is_rejected_before_voice_images_or_render(monkeypatch, 
 def test_workflow_has_guarded_manual_free_only_production():
     workflow = Path(".github/workflows/production.yml").read_text(encoding="utf-8")
     assert "workflow_dispatch:" in workflow
-    assert "schedule:" not in workflow
-    assert "cron:" not in workflow
+    assert "schedule:" in workflow
+    assert '- cron: "15 2 * * *"' in workflow
+    assert "cron:" in workflow
     assert "push:" not in workflow
     assert "free_only:" in workflow
     assert "allow_paid_compute:" not in workflow
