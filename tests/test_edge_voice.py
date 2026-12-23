@@ -26,3 +26,19 @@ def test_free_nepali_voice_uses_duration_headroom_rate(monkeypatch, tmp_path):
         "rate": "+8%",
     }
     assert destination.read_bytes() == b"audio"
+
+
+def test_free_nepali_voice_accepts_measured_rate_override(monkeypatch, tmp_path):
+    observed = {}
+
+    class Communicate:
+        def __init__(self, text, voice, rate):
+            observed["rate"] = rate
+
+        async def save(self, destination):
+            with open(destination, "wb") as output:
+                output.write(b"audio")
+
+    monkeypatch.setitem(sys.modules, "edge_tts", types.SimpleNamespace(Communicate=Communicate))
+    edge_voice.synthesize_voice("नेपाली कथा", tmp_path / "adjusted.mp3", rate="+14%")
+    assert observed["rate"] == "+14%"
