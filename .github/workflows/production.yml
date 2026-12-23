@@ -2,6 +2,9 @@
 name: Nepali story video production
 
 on:
+  # 08:00 Nepal time / 11:15 Japan time (02:15 UTC).
+  schedule:
+    - cron: "15 2 * * *"
   workflow_dispatch:
     inputs:
       publish:
@@ -26,7 +29,7 @@ jobs:
   preflight:
     # Runs on a manual dispatch even when GPU production is not authorized.
     # No Kaggle credentials, external AI API, GPU, or publishing is used here.
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -62,14 +65,15 @@ jobs:
 
   produce:
     needs: preflight
-    # Only manually approved free-only runs are allowed; paid providers are disabled.
-    if: github.event_name == 'workflow_dispatch' && inputs.free_only == true
+    # Scheduled production uses only the free offline story route and Kaggle free GPU.
+    # Manual production still requires the explicit free_only approval.
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.free_only == true)
     runs-on: ubuntu-latest
     timeout-minutes: 360
 
     env:
-      # Publishing remains a separate explicit opt-in; it is never enabled by a scheduled run.
-      PUBLISH: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish }}
+      # The user has explicitly requested daily public YouTube publishing; manual runs still require opt-in.
+      PUBLISH: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish)) }}
       STORY_PROVIDER: offline
 
     steps:
