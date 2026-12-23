@@ -729,3 +729,40 @@ def test_channel_intro_and_spoken_like_share_subscribe_outro_are_added_once():
     assert "\\n\\n" not in narration
     pipeline._add_channel_open_close(story)
     assert narration == story["narration"]
+
+
+def test_narration_duration_is_measured_and_retried_before_gpu(monkeypatch, tmp_path):
+    calls = []
+    durations = iter([602.0, 570.0])
+
+    def fake_voice(text, destination, rate=None):
+        calls.append(rate)
+        destination.write_bytes(b"audio")
+
+    monkeypatch.setattr(pipeline, "edge_voice", fake_voice)
+    monkeypatch.setattr(pipeline, "media_duration", lambda *args: next(durations))
+
+    duration = pipeline._synthesize_narration_with_duration(
+        "लामो नेपाली कथा", tmp_path / "narration.mp3", "ffprobe"
+    )
+
+    assert duration == 570.0
+    assert calls[0] is None
+    assert calls[1] == "+14%"
+
+
+def test_narration_duration_fails_closed_after_bounded_retries(monkeypatch, tmp_path):
+    calls = []
+
+    def fake_voice(text, destination, rate=None):
+        calls.append(rate)
+        destination.write_bytes(b"audio")
+
+    monkeypatch.setattr(pipeline, "edge_voice", fake_voice)
+    monkeypatch.setattr(pipeline, "media_duration", lambda *args: 620.0)
+
+    with pytest.raises(PipelineError, match="after measured TTS pacing retries"):
+        pipeline._synthesize_narration_with_duration(
+            "लामो नेपाली कथा", tmp_path / "narration.mp3", "ffprobe"
+        )
+    assert len(calls) == 4
