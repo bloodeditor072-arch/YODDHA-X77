@@ -4,7 +4,7 @@ import types
 from yoddha import edge_voice
 
 
-def test_free_nepali_voice_uses_slightly_faster_rate(monkeypatch, tmp_path):
+def test_free_nepali_voice_uses_duration_headroom_rate(monkeypatch, tmp_path):
     observed = {}
 
     class Communicate:
@@ -23,6 +23,6 @@ def test_free_nepali_voice_uses_slightly_faster_rate(monkeypatch, tmp_path):
     assert observed == {
         "text": "नेपाली कथा",
         "voice": edge_voice.VOICE,
-        "rate": "+3%",
+        "rate": "+8%",
     }
     assert destination.read_bytes() == b"audio"
