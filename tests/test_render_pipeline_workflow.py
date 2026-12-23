@@ -576,7 +576,7 @@ def test_workflow_has_guarded_manual_free_only_production():
     assert "STORY_PROVIDER: offline" in workflow
     assert "github.ref == 'refs/heads/main'" in workflow
     assert "github.event_name == 'workflow_dispatch' && inputs.publish" in workflow
-    assert "YOUTUBE_PRIVACY_STATUS: private" in workflow
+    assert "YOUTUBE_PRIVACY_STATUS: public" in workflow
     assert "vars.ENABLE_REAL_PUBLISHING" not in workflow
 
 
