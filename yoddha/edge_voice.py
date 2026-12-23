@@ -4,12 +4,16 @@ from pathlib import Path
 from yoddha.errors import ProviderError
 
 VOICE = "ne-NP-SagarNeural"
-RATE = "+3%"
+# The last measured production narration exceeded the 600s ceiling at +3%.
+# A modestly faster rate creates headroom while keeping the same free Nepali voice.
+RATE = "+8%"
+
 
 async def _save_audio(text: str, destination: Path, voice: str) -> None:
     import edge_tts
     communicate = edge_tts.Communicate(text, voice=voice, rate=RATE)
     await communicate.save(str(destination))
+
 
 def synthesize_voice(text: str, destination: Path, voice: str = VOICE) -> None:
     try:
