@@ -9,16 +9,18 @@ VOICE = "ne-NP-SagarNeural"
 RATE = "+8%"
 
 
-async def _save_audio(text: str, destination: Path, voice: str) -> None:
+async def _save_audio(text: str, destination: Path, voice: str, rate: str) -> None:
     import edge_tts
-    communicate = edge_tts.Communicate(text, voice=voice, rate=RATE)
+    communicate = edge_tts.Communicate(text, voice=voice, rate=rate)
     await communicate.save(str(destination))
 
 
-def synthesize_voice(text: str, destination: Path, voice: str = VOICE) -> None:
+def synthesize_voice(
+    text: str, destination: Path, voice: str = VOICE, rate: str = RATE
+) -> None:
     try:
         destination.parent.mkdir(parents=True, exist_ok=True)
-        asyncio.run(_save_audio(text, destination, voice))
+        asyncio.run(_save_audio(text, destination, voice, rate))
         if not destination.is_file() or destination.stat().st_size == 0:
             raise ProviderError("Edge TTS returned an empty audio file")
     except ProviderError:
