@@ -220,3 +220,39 @@ def test_provider_includes_kaggle_kernel_logs_when_kernel_errors(monkeypatch, tm
     assert "Kaggle kernel execution logs" in str(error.value)
     assert "CUDA out of memory" in str(error.value)
     assert ["kernels", "logs", provider.kernel_id] in calls
+
+
+def test_provider_retries_read_only_kaggle_calls_but_stops_after_success(monkeypatch, tmp_path):
+    provider = KaggleWanVideoProvider(project_root=tmp_path)
+    outcomes = iter([
+        RuntimeError("temporary Kaggle API error"),
+        "COMPLETE",
+    ])
+    calls = []
+
+    def fake_run(args, *, timeout=1800):
+        calls.append((list(args), timeout))
+        outcome = next(outcomes)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(provider, "_run", fake_run)
+    sleeps = []
+    monkeypatch.setattr("yoddha.kaggle_video.time.sleep", sleeps.append)
+
+    result = provider._run_readonly_with_retry(["kernels", "status", provider.kernel_id], timeout=120)
+
+    assert result == "COMPLETE"
+    assert len(calls) == 2
+    assert sleeps == [10]
+
+
+def test_provider_read_retry_does_not_retry_mutating_commands_by_design():
+    # The retry helper is intentionally named and used only for read-only operations.
+    import inspect
+    source = inspect.getsource(KaggleWanVideoProvider.generate)
+    assert 'self._run(["datasets", "version"' in source
+    assert 'self._run(["kernels", "push"' in source
+    assert 'self._run_readonly_with_retry(["kernels", "status"' in source
+    assert 'self._run_readonly_with_retry(["kernels", "output"' in source
