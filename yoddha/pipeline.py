@@ -1115,7 +1115,7 @@ def _youtube_description(story, is_short=False):
     ])
     if is_short:
         lines.append("#Shorts #YouTubeShorts")
-    return "\\n".join(lines)[:5000]
+    return "\n".join(lines)[:5000]
 
 
 def _publish_youtube(settings, store, story, video_path, is_short=False):
@@ -1195,7 +1195,7 @@ def _create_youtube_shorts(settings, story, video_path):
         "-ss", f"{start:.3f}", "-i", str(video_path),
         "-t", f"{short_duration:.3f}",
         "-map", "0:v:0", "-map", "0:a:0?",
-        "-vf", f"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,drawtext=text='LIKE  |  SHARE  |  SUBSCRIBE':fontcolor=white:fontsize=42:borderw=3:bordercolor=black:box=1:boxcolor=black@0.55:boxborderw=18:x=(w-text_w)/2:y=h-text_h-100:enable='gte(t,{short_duration - 3:.3f})'",
+        "-vf", f"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
         "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "160k",
