@@ -90,6 +90,43 @@ def validate_mp4(path: Path) -> dict[str, Any]:
 
 
 
+
+def extract_video_frames(output: Any) -> list[Any]:
+    """Normalize Diffusers frame outputs across flat and batch-wrapped versions.
+
+    WanPipelineOutput has appeared as either a flat frame sequence, a
+    batch-of-frame-sequences, or a NumPy video tensor depending on the
+    Diffusers release. Always hand the actual temporal sequence to validation
+    and encoding; never accidentally pass only its first frame.
+    """
+    import numpy as np
+
+    frames = getattr(output, "frames", output)
+    if frames is None:
+        raise RuntimeError("Wan2.1 returned no video frames")
+    if isinstance(frames, np.ndarray):
+        if frames.ndim == 5:
+            if frames.shape[0] < 1:
+                raise RuntimeError("Wan2.1 returned an empty video batch")
+            frames = frames[0]
+        if frames.ndim != 4:
+            raise RuntimeError(f"Wan2.1 returned an unsupported frame tensor shape: {frames.shape}")
+        sequence = list(frames)
+    elif isinstance(frames, (list, tuple)):
+        sequence = list(frames)
+        if sequence and isinstance(sequence[0], (list, tuple)):
+            if len(sequence[0]) == 0:
+                raise RuntimeError("Wan2.1 returned an empty first video sequence")
+            sequence = list(sequence[0])
+    else:
+        raise RuntimeError(f"Wan2.1 returned an unsupported frame container: {type(frames).__name__}")
+    if len(sequence) < 8:
+        raise RuntimeError(
+            f"Wan2.1 returned {len(sequence)} temporal frames; at least 8 are required"
+        )
+    return sequence
+
+
 def measure_motion(frames: list[Any]) -> float:
     """Measure temporal image change so a frozen still cannot pass as AI video."""
     import numpy as np
@@ -191,8 +228,9 @@ def run(story_path: Path = STORY, output_dir: Path = ROOT, test_mode: bool | Non
         wan_pipeline.ftfy = ftfy
         result = pipe(prompt=prompt, height=HEIGHT, width=WIDTH, num_frames=frames_count,
                       num_inference_steps=steps, guidance_scale=5.0, generator=generator)
-        scene_motion_score = measure_motion(result.frames[0])
-        _write_video(result.frames[0], destination)
+        video_frames = extract_video_frames(result)
+        scene_motion_score = measure_motion(video_frames)
+        _write_video(video_frames, destination)
         metadata = validate_mp4(destination)
         completed[key] = fingerprint
         manifest.update({"model": MODEL_ID, "width": WIDTH, "height": HEIGHT, "fps": FPS, "frames": frames_count, "steps": steps, "test_mode": active_test})
