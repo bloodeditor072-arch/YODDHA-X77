@@ -57,3 +57,42 @@ def test_episode_description_mentions_part_sequence():
     })
     assert "भाग 2/3" in description
     assert "अर्को भागमा" in description
+
+
+
+def test_youtube_description_uses_real_line_breaks():
+    description = pipeline._youtube_description({
+        "title": "कथा",
+        "category": "भावनात्मक कथा",
+        "narration": "पहिलो वाक्य। दोस्रो वाक्य।",
+    })
+    assert "\\n" not in description
+    assert "\n" in description
+
+
+def test_shorts_do_not_burn_text_into_generated_footage(monkeypatch, tmp_path):
+    import subprocess
+
+    settings = type("Settings", (), {"ffmpeg": "ffmpeg", "ffprobe": "ffprobe"})()
+    master = tmp_path / "master.mp4"
+    master.write_bytes(b"master-video" * 200)
+    commands = []
+
+    monkeypatch.setattr(
+        pipeline.subprocess, "run",
+        lambda command, **kwargs: subprocess.CompletedProcess(
+            command, 0, stdout="120", stderr=""
+        ),
+    )
+
+    def fake_media(command):
+        commands.append(command)
+        Path(command[-1]).write_bytes(b"short-video" * 200)
+
+    monkeypatch.setattr(pipeline, "_run_media", fake_media)
+    monkeypatch.setattr(pipeline, "validate_video", lambda *args, **kwargs: {"duration": 55})
+    short = pipeline._create_youtube_shorts(settings, {"title": "कथा"}, master)[0]
+
+    assert short.is_file()
+    video_filter = commands[0][commands[0].index("-vf") + 1]
+    assert "drawtext" not in video_filter
