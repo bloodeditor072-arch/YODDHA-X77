@@ -22,6 +22,30 @@ class KaggleWanVideoProvider:
             raise RuntimeError(f"Kaggle command failed ({' '.join(args)}):\n{result.stdout[-12000:]}")
         return result.stdout
 
+    def _run_readonly_with_retry(
+        self, args: list[str], *, timeout: int = 1800, attempts: int = 3
+    ) -> str:
+        """Retry read-only Kaggle status/log/output calls after transient failures.
+
+        This deliberately excludes dataset versioning and kernel pushes: retrying
+        those mutations could start duplicate GPU work or consume extra quota.
+        """
+        if attempts < 1:
+            raise ValueError("attempts must be at least 1")
+        for attempt in range(1, attempts + 1):
+            try:
+                return self._run(args, timeout=timeout)
+            except (RuntimeError, subprocess.TimeoutExpired):
+                if attempt == attempts:
+                    raise
+                delay = min(10 * (2 ** (attempt - 1)), 60)
+                print(
+                    f"KAGGLE READ RETRY: {' '.join(args[:2])} "
+                    f"in {delay}s (attempt {attempt + 1}/{attempts})"
+                )
+                time.sleep(delay)
+        raise RuntimeError("Kaggle read retry loop ended unexpectedly")
+
     def generate(self, story: dict[str, Any], directory: Path) -> list[Path]:
         scenes = story.get("scenes")
         if not isinstance(scenes, list) or not scenes:
@@ -60,7 +84,7 @@ class KaggleWanVideoProvider:
         def kernel_diagnostics(status_output: str) -> str:
             """Fetch the notebook's actual execution logs when Kaggle reports failure."""
             try:
-                logs = self._run(["kernels", "logs", self.kernel_id], timeout=180)
+                logs = self._run_readonly_with_retry(["kernels", "logs", self.kernel_id], timeout=180)
             except (RuntimeError, subprocess.TimeoutExpired) as error:
                 logs = f"Kaggle kernel logs could not be retrieved: {error}"
             return (
@@ -71,7 +95,7 @@ class KaggleWanVideoProvider:
         deadline = time.monotonic() + self.timeout_seconds
         last_status = ""
         while time.monotonic() < deadline:
-            last_status = self._run(["kernels", "status", self.kernel_id], timeout=120)
+            last_status = self._run_readonly_with_retry(["kernels", "status", self.kernel_id], timeout=120)
             upper = last_status.upper()
             status_matches = re.findall(
                 r"\b(COMPLETE|ERROR|CANCELLED|CANCELED|FAILED)\b",
@@ -96,7 +120,7 @@ class KaggleWanVideoProvider:
         if output_dir.exists():
             shutil.rmtree(output_dir)
         output_dir.mkdir(parents=True)
-        self._run(["kernels", "output", self.kernel_id, "-p", str(output_dir)], timeout=1800)
+        self._run_readonly_with_retry(["kernels", "output", self.kernel_id, "-p", str(output_dir)], timeout=1800)
         manifest_path = output_dir / "yoddha-output/manifest.json"
         if not manifest_path.is_file():
             raise RuntimeError("Kaggle output is missing yoddha-output/manifest.json")
