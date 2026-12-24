@@ -1594,14 +1594,6 @@ def run_pipeline(settings: Settings, publish=False):
         min_duration=480, max_duration=600,
     )
 
-    store.record_story({
-        "id": story["id"],
-        "created_at": story["created_at"],
-        "category": story["category"],
-        "title": story["title"],
-        "fingerprint": fingerprint,
-    })
-
     result = {
         "status": "validated",
         "story_id": story["id"],
@@ -1640,5 +1632,15 @@ def run_pipeline(settings: Settings, publish=False):
         )
         result["published"] = True
         result["status"] = "published"
+
+    # Only mark the story as consumed after rendering, validation, episode splitting,
+    # and (when requested) every YouTube upload have completed successfully.
+    store.record_story({
+        "id": story["id"],
+        "created_at": story["created_at"],
+        "category": story["category"],
+        "title": story["title"],
+        "fingerprint": fingerprint,
+    })
 
     return result
