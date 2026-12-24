@@ -1100,6 +1100,12 @@ def _youtube_description(story, is_short=False):
     ]
     if topic:
         lines.extend(["", f"कथाको प्रेरणा: {topic}"])
+    if story.get("episode_number") and story.get("episode_count"):
+        lines.extend([
+            "",
+            f"यो कथाको भाग {story['episode_number']}/{story['episode_count']} हो।",
+            "अर्को भागमा यही कथा निरन्तर अघि बढ्छ।",
+        ])
     lines.extend([
         "",
         "यो भिडियो मनोरञ्जन तथा कथावाचनका लागि तयार गरिएको मौलिक AI-assisted 3D animated कथा हो।",
