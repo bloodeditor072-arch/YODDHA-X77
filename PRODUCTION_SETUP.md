@@ -1,62 +1,68 @@
 # YODDHA-X77 production setup
 
-The pipeline uses the free Kaggle T4 GPU for Wan2.1 scene generation and Edge TTS for Nepali narration. It does not require Pexels or paid AI APIs for the scheduled story path; the offline Nepali story engine is used.
+## What the scheduled workflow does
 
-## GitHub repository secrets
+- Runs daily at **08:00 Nepal time / 11:15 Japan time** (02:15 UTC).
+- Uses the local/offline Nepali story engine; it does not call a paid text-generation API.
+- Uses the configured Kaggle notebook to generate Wan2.1 AI video scenes. The workflow requires valid Kaggle API credentials and available free GPU quota.
+- Requires an 8–10 minute validated master video, then creates sequential 1–3 minute YouTube parts with separate titles, descriptions and thumbnails, plus a Short.
+- The scheduled workflow is configured to publish to YouTube with **public** privacy. It does not fall back to Pexels, stock footage, still-image slideshows or repeated clips.
+- A scheduled run can still fail if Kaggle quota, Kaggle credentials, YouTube OAuth credentials, YouTube API access, or media validation is unavailable. A successful CI test does not prove a real video was generated or uploaded.
+
+## GitHub Actions repository secrets
 
 Add these under **Settings → Secrets and variables → Actions → Repository secrets**:
 
+Required for scheduled AI video production:
 - `KAGGLE_USERNAME`: Kaggle account username.
 - `KAGGLE_KEY`: Kaggle API token.
 
-Optional:
-- `OPENAI_API_KEY`: only if using an OpenAI-compatible story-generation endpoint.
-- `YOUTUBE_CLIENT_SECRETS_JSON` and `YOUTUBE_TOKEN_JSON`: only for private YouTube upload after OAuth authorization.
+Required for scheduled public YouTube publishing:
+- `YOUTUBE_CLIENT_SECRETS_JSON`: complete OAuth desktop-client JSON.
+- `YOUTUBE_TOKEN_JSON`: complete authorized-user token JSON with YouTube upload scope.
 
-Optional repository variables:
-- `OPENAI_BASE_URL`, `OPENAI_MODEL` (the scheduled workflow uses the offline Nepali story engine and does not need a paid text-generation API).
+Never paste tokens into source files, notebooks, commits, issues, or chat messages. Do not expose their values in workflow logs.
 
-Do not paste API tokens into source files, notebooks, commits, or chat messages.
+## One-time YouTube OAuth setup
 
-
-## One-time YouTube OAuth setup (Mac)
-
-1. In Google Cloud Console, create/select a project and enable **YouTube Data API v3**.
+1. In Google Cloud Console, create/select a project and enable **YouTube Data API v3**. Check the project's quota and API terms before use.
 2. Configure the OAuth consent screen. While the app is in Testing, add the Google account that owns the YouTube channel as a test user.
 3. Create an OAuth Client ID of type **Desktop app** and download its JSON file.
-4. In the repository folder on your Mac, run `mkdir -p .credentials`, then save that download as `.credentials/client_secrets.json`. The `.credentials/` directory is ignored by Git.
-5. Install the project and run this command from the repository folder. It opens Google's consent page in your browser and writes a local token with upload/read-only scopes:
+4. On a trusted computer, place it at `.credentials/client_secrets.json` inside the repository. The `.credentials/` directory is ignored by Git.
+5. Install the project and authorize the account locally:
 
 ```bash
 python -m pip install -e .
 python -c "from pathlib import Path; from yoddha.youtube import build_youtube_service; build_youtube_service(Path('.credentials/client_secrets.json'), Path('.credentials/youtube-token.json'))"
 ```
 
-6. In GitHub **Settings → Secrets and variables → Actions**, create repository secrets named `YOUTUBE_CLIENT_SECRETS_JSON` and `YOUTUBE_TOKEN_JSON`. Copy the complete contents of the two local JSON files into their matching secret fields. Never commit or send these files in chat.
-7. Keep `ENABLE_REAL_PUBLISHING` unset/false until the finished movie has been watched and approved. The upload code verifies that YouTube reports the requested `private` privacy status.
+6. Add the complete contents of the two local JSON files to the matching GitHub Actions secrets above. Never commit or send these files in chat.
+7. The workflow verifies YouTube's returned privacy status after upload. The scheduled workflow requests **public**; manual workflow runs default to no publishing.
 
-If Google's consent screen remains in Testing, refresh-token lifetime can be limited; re-authorize if Google later rejects the stored token. Do not enable public publishing just to test OAuth.
+If Google's consent screen remains in Testing, refresh-token lifetime can be limited; re-authorize if Google later rejects the stored token. Do not enable public publishing merely to test OAuth.
 
 ## Kaggle requirements
 
-The account must have Kaggle API access and an available NVIDIA T4 GPU quota. The project kernel is configured as:
+The account must have Kaggle API access and available free NVIDIA GPU quota. The configured project resources are:
 
 - Kernel: `sandysharma1/yoddha-x77-animal-scene-generator`
 - Story dataset: `sandysharma1/yoddha-story`
 - Worker dataset: `sandysharma1/yoddha-worker`
 
-Before each GPU run, the pipeline versions both datasets from the current repository contents, then pushes the kernel. The kernel downloads Wan2.1 T2V 1.3B and generates all planned clips. A complete 8–10 minute narration normally needs about 96–120 individual 5-second clips; GPU time and Kaggle quota can therefore be substantial.
+Before each GPU run, the pipeline versions both datasets from the current repository contents, then pushes the kernel. The kernel downloads Wan2.1 T2V 1.3B and generates the planned clips. An 8–10 minute narration normally needs about 96–120 individual five-second clips. This can take substantial time and is subject to Kaggle's free GPU quota and usage limits; no paid GPU or paid video API is configured in the scheduled workflow. If Kaggle asks for payment or an upgrade, stop rather than approve it.
 
-## Safe production behavior
+## Manual workflow controls
 
-- Scheduled/manual production creates a video but does not upload unless the publishing gate is explicitly enabled.
-- Manual publishing additionally requires the workflow input `publish=true`.
-- The scheduled GitHub Actions workflow sets YouTube privacy to `public` and runs daily at 08:00 Nepal time (11:15 Japan time).
-- Manual workflow runs default to no publish and no GPU job; the `free_only` input explicitly authorizes free Kaggle GPU production, and `publish` separately authorizes public YouTube uploads.
+- Manual workflow dispatch defaults to `publish=false` and `free_only=false`; it will not start GPU production or upload by default.
+- Set `free_only=true` only when explicitly authorizing a free Kaggle GPU production run.
+- Set `publish=true` only when explicitly authorizing a public YouTube upload for that manual run.
 - The command-line tool does not publish unless `--publish` is passed.
-- The production renderer rejects still images and short video clips. It never loops a 5-second clip to fake a movie.
-- The master narration must measure 480–600 seconds before GPU generation begins. The pipeline then splits the validated master into 3–4 sequential 1–3 minute YouTube episode parts, each with a distinct title, description context, and thumbnail, plus one Short.
 
-## Important quality limitation
+## Safety and quality gates
 
-Wan2.1 T2V uses a stable character description and seed for each shot, but text-to-video alone cannot guarantee perfectly identical faces across 96–120 scenes. A visually verified GPU render is required. If character identity drifts, the next upgrade is a reference-conditioned image-to-video workflow or a trained character LoRA; do not mark the movie production-ready until that review passes.
+- The production renderer rejects still images and short clips. It will not loop a five-second clip to fake a movie.
+- The Kaggle output manifest must confirm all scenes completed, real video streams, motion scores and distinct scene files.
+- The master narration must measure 480–600 seconds before final rendering. The pipeline splits the validated master into 3–4 sequential 1–3 minute YouTube parts.
+- If generation, validation, upload or YouTube processing fails, the workflow should fail rather than report a successful publication.
+- The episode splitter creates sequential excerpts from the validated master; it does not independently rewrite each episode into a separate story. Review the complete sequence for narrative continuity.
+- Wan2.1 text-to-video cannot guarantee perfectly identical faces across 96–120 scenes. A visually reviewed GPU render is required before treating the movie as production-quality.
