@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: "Publish to configured YouTube and TikTok accounts (otherwise render a synthetic dry run)"
+        description: "Publish to the configured YouTube channel only (otherwise render a synthetic dry run)"
         required: true
         type: boolean
         default: false
@@ -72,8 +72,6 @@ jobs:
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
           ELEVENLABS_VOICE_ID: ${{ vars.ELEVENLABS_VOICE_ID }}
-          TIKTOK_ACCESS_TOKEN: ${{ secrets.TIKTOK_ACCESS_TOKEN }}
-          TIKTOK_PRIVACY_LEVEL: ${{ vars.TIKTOK_PRIVACY_LEVEL }}
           YOUTUBE_CLIENT_SECRETS: .credentials/youtube-client-secrets.json
           YOUTUBE_TOKEN: .credentials/youtube-token.json
           YOUTUBE_PRIVACY_STATUS: ${{ vars.YOUTUBE_PRIVACY_STATUS }}
