@@ -10,7 +10,6 @@ from yoddha.pexels import fetch_scene_image
 from yoddha.render import render_video, validate_video
 from yoddha.state import StateStore
 from yoddha.story import generate_story
-from yoddha.tiktok import upload_video as upload_tiktok
 from yoddha.text import story_fingerprint
 from yoddha.youtube import build_youtube_service, content_hash, upload_video as upload_youtube
 
@@ -82,8 +81,6 @@ def _create_dry_run_assets(settings: Settings) -> tuple[Path, list[Path], Path]:
 
 def _require_publish_credentials(settings: Settings) -> None:
     missing = []
-    if not settings.tiktok_access_token:
-        missing.append("TIKTOK_ACCESS_TOKEN")
     if not settings.youtube_client_secrets.is_file():
         missing.append("YOUTUBE_CLIENT_SECRETS")
     if not settings.youtube_token.is_file():
@@ -133,7 +130,7 @@ def _upload_once(
 
 def _resume_incomplete_uploads(settings: Settings, store: StateStore) -> list[str]:
     recovered: list[str] = []
-    expected_platforms = {"youtube", "tiktok"}
+    expected_platforms = {"youtube"}
     for digest, platform_states in store.uploads().items():
         if not isinstance(platform_states, dict):
             raise PipelineError(f"Invalid upload state for content hash {digest}")
@@ -183,14 +180,6 @@ def _resume_incomplete_uploads(settings: Settings, store: StateStore) -> list[st
                     privacy_status=settings.youtube_privacy_status,
                     existing_video_id=entry["video_id"],
                 )
-            elif platform == "tiktok" and entry.get("publish_id"):
-                result = upload_tiktok(
-                    settings.tiktok_access_token,
-                    Path("."),
-                    "",
-                    privacy_level=settings.tiktok_privacy_level,
-                    existing_publish_id=entry["publish_id"],
-                )
             else:
                 raise PipelineError(
                     f"Previous {platform} publication {digest[:12]} has no remote ID. "
@@ -213,9 +202,8 @@ def _publish(
         raise PipelineError("YOUTUBE_PRIVACY_STATUS must be private, unlisted, or public")
     digest = content_hash(video_path)
     uploads: dict[str, Any] = {}
-    for platform in ("youtube", "tiktok"):
-        if platform not in store.uploads().get(digest, {}):
-            store.update_upload(digest, platform, {"status": "queued"})
+    if "youtube" not in store.uploads().get(digest, {}):
+        store.update_upload(digest, "youtube", {"status": "queued"})
     youtube_service = build_youtube_service(
         settings.youtube_client_secrets, settings.youtube_token
     )
@@ -244,28 +232,6 @@ def _publish(
 
     uploads["youtube"] = _upload_once(store, digest, "youtube", youtube_upload)
 
-    def tiktok_upload(existing: dict[str, Any] | None) -> dict[str, Any]:
-        publish_id = existing.get("publish_id") if existing else None
-
-        def remember(publish_id: str) -> None:
-            store.update_upload(
-                digest,
-                "tiktok",
-                {"status": "uploading", "publish_id": publish_id},
-            )
-
-        result = upload_tiktok(
-            settings.tiktok_access_token,
-            video_path,
-            story["title"],
-            privacy_level=settings.tiktok_privacy_level,
-            existing_publish_id=publish_id,
-            on_initialized=remember,
-        )
-        store.update_upload(digest, "tiktok", {**result, "status": "uploaded"})
-        return result
-
-    uploads["tiktok"] = _upload_once(store, digest, "tiktok", tiktok_upload)
     return uploads
 
 
