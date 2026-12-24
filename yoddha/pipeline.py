@@ -1100,6 +1100,12 @@ def _youtube_description(story, is_short=False):
     ]
     if topic:
         lines.extend(["", f"कथाको प्रेरणा: {topic}"])
+    if story.get("episode_number") and story.get("episode_count"):
+        lines.extend([
+            "",
+            f"यो कथाको भाग {story['episode_number']}/{story['episode_count']} हो।",
+            "अर्को भागमा यही कथा निरन्तर अघि बढ्छ।",
+        ])
     lines.extend([
         "",
         "यो भिडियो मनोरञ्जन तथा कथावाचनका लागि तयार गरिएको मौलिक AI-assisted 3D animated कथा हो।",
@@ -1109,7 +1115,7 @@ def _youtube_description(story, is_short=False):
     ])
     if is_short:
         lines.append("#Shorts #YouTubeShorts")
-    return "\\n".join(lines)[:5000]
+    return "\n".join(lines)[:5000]
 
 
 def _publish_youtube(settings, store, story, video_path, is_short=False):
@@ -1189,7 +1195,7 @@ def _create_youtube_shorts(settings, story, video_path):
         "-ss", f"{start:.3f}", "-i", str(video_path),
         "-t", f"{short_duration:.3f}",
         "-map", "0:v:0", "-map", "0:a:0?",
-        "-vf", f"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,drawtext=text='LIKE  |  SHARE  |  SUBSCRIBE':fontcolor=white:fontsize=42:borderw=3:bordercolor=black:box=1:boxcolor=black@0.55:boxborderw=18:x=(w-text_w)/2:y=h-text_h-100:enable='gte(t,{short_duration - 3:.3f})'",
+        "-vf", f"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
         "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "160k",
@@ -1223,6 +1229,79 @@ def _publish_youtube_shorts(settings, store, story, video_path):
         "video": str(short_paths[0]),
         **result,
     }]
+
+
+def _create_youtube_episode_parts(settings, story, video_path):
+    """Split a validated 8–10 minute master into sequential 1–3 minute episodes."""
+    duration = media_duration(Path(video_path), settings.ffprobe)
+    if not 480 <= duration <= 600:
+        raise PipelineError(
+            f"Episode splitting requires a validated 8–10 minute master; got {duration:.1f}s"
+        )
+
+    part_count = math.ceil(duration / 180.0)
+    if part_count < 2:
+        raise PipelineError("Episode splitting unexpectedly produced fewer than two parts")
+    part_duration = duration / part_count
+    if not 60 <= part_duration <= 180:
+        raise PipelineError(
+            f"Cannot split {duration:.1f}s master into 1–3 minute episodes"
+        )
+
+    directory = Path(video_path).parent
+    parts = []
+    for index in range(part_count):
+        start = index * part_duration
+        destination = directory / f"episode-part-{index + 1:02}.mp4"
+        _run_media([
+            settings.ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+            "-ss", f"{start:.3f}", "-i", str(video_path),
+            "-t", f"{part_duration:.3f}",
+            "-map", "0:v:0", "-map", "0:a:0?",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
+            "-movflags", "+faststart", str(destination),
+        ])
+        if not destination.is_file() or destination.stat().st_size < 1024:
+            raise PipelineError(f"YouTube episode part {index + 1} is missing or empty")
+        validate_video(
+            destination, settings.ffprobe, ffmpeg=settings.ffmpeg,
+            min_duration=60, max_duration=180,
+        )
+        parts.append(destination)
+        print(
+            f"YOUTUBE EPISODE PART {index + 1}/{part_count}: "
+            f"VERIFIED ({media_duration(destination, settings.ffprobe):.1f}s)"
+        )
+    return parts
+
+
+def _episode_story(story, index, count):
+    """Create unique title, description context, and thumbnail metadata per episode."""
+    result = dict(story)
+    title = str(story.get("title", "नेपाली भावनात्मक कथा")).strip()
+    result["title"] = f"{title} | भाग {index + 1}/{count}"[:100]
+    words = str(story.get("narration", "")).split()
+    start = round(len(words) * index / count)
+    end = round(len(words) * (index + 1) / count)
+    result["narration"] = " ".join(words[start:end])
+    result["episode_number"] = index + 1
+    result["episode_count"] = count
+    return result
+
+
+def _create_episode_thumbnail(settings, video_path, destination):
+    """Extract a separate clean 16:9 thumbnail from each episode's AI footage."""
+    _run_media([
+        settings.ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+        "-ss", "2.5", "-i", str(video_path),
+        "-frames:v", "1",
+        "-vf", "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720",
+        "-q:v", "2", str(destination),
+    ])
+    if not destination.is_file() or destination.stat().st_size < 1024:
+        raise PipelineError(f"Episode thumbnail generation failed: {destination.name}")
+    return destination
 
 
 def _generate_long_ai_story(settings, story_style, story_topic):
@@ -1515,14 +1594,6 @@ def run_pipeline(settings: Settings, publish=False):
         min_duration=480, max_duration=600,
     )
 
-    store.record_story({
-        "id": story["id"],
-        "created_at": story["created_at"],
-        "category": story["category"],
-        "title": story["title"],
-        "fingerprint": fingerprint,
-    })
-
     result = {
         "status": "validated",
         "story_id": story["id"],
@@ -1534,12 +1605,42 @@ def run_pipeline(settings: Settings, publish=False):
         "published": False,
     }
 
+    # Publish sequential 1–3 minute story episodes instead of one 8–10 minute upload.
+    # Keep the master locally for audit/recovery; never publish it as a duplicate full-length movie.
+    episode_paths = _create_youtube_episode_parts(settings, story, video_path)
+    result["episode_parts"] = [str(path) for path in episode_paths]
+
     if publish:
-        result["youtube"] = _publish_youtube(settings, store, story, video_path)
+        episode_results = []
+        for index, episode_path in enumerate(episode_paths):
+            episode_story = _episode_story(story, index, len(episode_paths))
+            thumbnail_path = episode_path.parent / f"episode-part-{index + 1:02}-thumbnail.png"
+            episode_story["thumbnail"] = str(
+                _create_episode_thumbnail(settings, episode_path, thumbnail_path)
+            )
+            uploaded = _publish_youtube(
+                settings, store, episode_story, episode_path, is_short=False
+            )
+            episode_results.append({
+                "part": index + 1,
+                "video": str(episode_path),
+                **uploaded,
+            })
+        result["youtube_parts"] = episode_results
         result["youtube_shorts"] = _publish_youtube_shorts(
             settings, store, story, video_path
         )
         result["published"] = True
         result["status"] = "published"
+
+    # Only mark the story as consumed after rendering, validation, episode splitting,
+    # and (when requested) every YouTube upload have completed successfully.
+    store.record_story({
+        "id": story["id"],
+        "created_at": story["created_at"],
+        "category": story["category"],
+        "title": story["title"],
+        "fingerprint": fingerprint,
+    })
 
     return result
