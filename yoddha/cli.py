@@ -12,7 +12,7 @@ def main(argv: list[str] | None = None) -> int:
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--dry-run", action="store_true", help="Render a synthetic preview without API calls.")
     modes.add_argument("--production", action="store_true", help="Generate a real video without publishing it.")
-    modes.add_argument("--publish", action="store_true", help="Publish to configured YouTube and TikTok accounts.")
+    modes.add_argument("--publish", action="store_true", help="Publish to the configured YouTube channel only.")
     arguments = parser.parse_args(argv)
     dry_run = not (arguments.production or arguments.publish)
     settings = Settings.from_env(dry_run=dry_run)
