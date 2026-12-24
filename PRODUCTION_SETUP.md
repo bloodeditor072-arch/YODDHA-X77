@@ -1,6 +1,6 @@
 # YODDHA-X77 production setup
 
-The long-form pipeline is designed to use the free Kaggle T4 GPU for Wan2.1 scene generation and Edge TTS for Nepali narration. It does not require Pexels for the animated-video path. An OpenAI-compatible key is optional; without it the local Nepali story generator is used.
+The pipeline uses the free Kaggle T4 GPU for Wan2.1 scene generation and Edge TTS for Nepali narration. It does not require Pexels or paid AI APIs for the scheduled story path; the offline Nepali story engine is used.
 
 ## GitHub repository secrets
 
@@ -14,8 +14,7 @@ Optional:
 - `YOUTUBE_CLIENT_SECRETS_JSON` and `YOUTUBE_TOKEN_JSON`: only for private YouTube upload after OAuth authorization.
 
 Optional repository variables:
-- `OPENAI_BASE_URL`, `OPENAI_MODEL`.
-- `ENABLE_REAL_PUBLISHING` must remain unset or `false` until the complete movie has been reviewed.
+- `OPENAI_BASE_URL`, `OPENAI_MODEL` (the scheduled workflow uses the offline Nepali story engine and does not need a paid text-generation API).
 
 Do not paste API tokens into source files, notebooks, commits, or chat messages.
 
@@ -52,10 +51,11 @@ Before each GPU run, the pipeline versions both datasets from the current reposi
 
 - Scheduled/manual production creates a video but does not upload unless the publishing gate is explicitly enabled.
 - Manual publishing additionally requires the workflow input `publish=true`.
-- YouTube defaults to `private`.
+- The scheduled GitHub Actions workflow sets YouTube privacy to `public` and runs daily at 08:00 Nepal time (11:15 Japan time).
+- Manual workflow runs default to no publish and no GPU job; the `free_only` input explicitly authorizes free Kaggle GPU production, and `publish` separately authorizes public YouTube uploads.
 - The command-line tool does not publish unless `--publish` is passed.
-- The production renderer rejects still images and short video clips. It never loops a 5-second clip to fake an 8–10 minute movie.
-- The narration audio must measure 480–600 seconds before GPU generation begins.
+- The production renderer rejects still images and short video clips. It never loops a 5-second clip to fake a movie.
+- The master narration must measure 480–600 seconds before GPU generation begins. The pipeline then splits the validated master into 3–4 sequential 1–3 minute YouTube episode parts, each with a distinct title, description context, and thumbnail, plus one Short.
 
 ## Important quality limitation
 
