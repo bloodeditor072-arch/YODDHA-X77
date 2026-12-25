@@ -45,3 +45,26 @@ def test_extract_video_frames_rejects_empty_or_single_frame_output():
 
 def test_motion_validation_accepts_temporally_changing_frames():
     assert worker.measure_motion(_frames()) >= 2.0
+
+
+def test_float32_zero_to_one_frames_are_normalized_to_uint8():
+    frame = np.ones((12, 16, 3), dtype=np.float32) * 0.5
+    result = worker._frame_to_uint8(frame)
+    assert result.shape == (12, 16, 3)
+    assert result.dtype == np.uint8
+    assert np.all(result == 127)
+
+
+def test_float32_negative_one_to_one_frames_are_normalized_to_uint8():
+    frame = np.zeros((12, 16, 3), dtype=np.float32)
+    result = worker._frame_to_uint8(frame)
+    assert result.dtype == np.uint8
+    assert np.all(result == 127)
+
+
+def test_torch_like_channel_first_frame_is_normalized():
+    frame = np.ones((3, 12, 16), dtype=np.float16)
+    result = worker._frame_to_uint8(frame)
+    assert result.shape == (12, 16, 3)
+    assert result.dtype == np.uint8
+    assert np.all(result == 255)
