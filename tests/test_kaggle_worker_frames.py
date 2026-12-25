@@ -56,10 +56,11 @@ def test_float32_zero_to_one_frames_are_normalized_to_uint8():
 
 
 def test_float32_negative_one_to_one_frames_are_normalized_to_uint8():
-    frame = np.zeros((12, 16, 3), dtype=np.float32)
+    frame = np.linspace(-1.0, 1.0, 12 * 16 * 3, dtype=np.float32).reshape(12, 16, 3)
     result = worker._frame_to_uint8(frame)
     assert result.dtype == np.uint8
-    assert np.all(result == 127)
+    assert result.min() == 0
+    assert result.max() == 255
 
 
 def test_torch_like_channel_first_frame_is_normalized():
