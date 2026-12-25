@@ -127,6 +127,41 @@ def extract_video_frames(output: Any) -> list[Any]:
     return sequence
 
 
+def _frame_to_uint8(frame: Any):
+    """Convert PIL, NumPy, or Torch video frames to HxWx3 uint8 safely."""
+    import numpy as np
+    from PIL import Image
+
+    if isinstance(frame, Image.Image):
+        return np.asarray(frame.convert("RGB"), dtype=np.uint8)
+    if hasattr(frame, "detach"):
+        frame = frame.detach().cpu().numpy()
+    arr = np.asarray(frame)
+    if arr.ndim != 3:
+        raise RuntimeError(f"Expected an HxWxC video frame, got shape {arr.shape}")
+    # Convert channel-first tensors to channel-last when clearly identifiable.
+    if arr.shape[0] in (1, 3, 4) and arr.shape[-1] not in (1, 3, 4):
+        arr = np.transpose(arr, (1, 2, 0))
+    if arr.shape[-1] == 1:
+        arr = np.repeat(arr, 3, axis=-1)
+    elif arr.shape[-1] == 4:
+        arr = arr[..., :3]
+    elif arr.shape[-1] != 3:
+        raise RuntimeError(f"Expected 1, 3, or 4 image channels, got shape {arr.shape}")
+    if np.issubdtype(arr.dtype, np.floating):
+        arr = np.nan_to_num(arr, nan=0.0, posinf=1.0, neginf=0.0)
+        low = float(arr.min())
+        high = float(arr.max())
+        if low >= 0.0 and high <= 1.0:
+            arr = arr * 255.0
+        elif low >= -1.0 and high <= 1.0:
+            arr = (arr + 1.0) * 127.5
+        arr = np.clip(arr, 0, 255).astype(np.uint8)
+    elif arr.dtype != np.uint8:
+        arr = np.clip(arr, 0, 255).astype(np.uint8)
+    return np.ascontiguousarray(arr)
+
+
 def measure_motion(frames: list[Any]) -> float:
     """Measure temporal image change so a frozen still cannot pass as AI video."""
     import numpy as np
@@ -137,9 +172,7 @@ def measure_motion(frames: list[Any]) -> float:
     indexes = sorted(set((0, len(frames) // 4, len(frames) // 2, (3 * len(frames)) // 4, len(frames) - 1)))
     samples = []
     for index in indexes:
-        frame = frames[index]
-        if not isinstance(frame, Image.Image):
-            frame = Image.fromarray(np.asarray(frame))
+        frame = Image.fromarray(_frame_to_uint8(frames[index]), mode="RGB")
         samples.append(np.asarray(frame.convert("L").resize((64, 64)), dtype=np.int16))
     differences = [
         float(np.mean(np.abs(samples[i] - samples[i - 1])))
@@ -154,10 +187,11 @@ def measure_motion(frames: list[Any]) -> float:
 
 
 def _write_video(frames: list[Any], destination: Path) -> None:
-    """Encode generated Diffusers frames into a real H.264 MP4."""
+    """Encode normalized generated Diffusers frames into a real H.264 MP4."""
     import imageio.v2 as imageio
+    normalized = [_frame_to_uint8(frame) for frame in frames]
     destination.parent.mkdir(parents=True, exist_ok=True)
-    imageio.mimwrite(destination, frames, fps=FPS, codec="libx264", quality=8,
+    imageio.mimwrite(destination, normalized, fps=FPS, codec="libx264", quality=8,
                      pixelformat="yuv420p", macro_block_size=None, ffmpeg_log_level="error")
 
 
