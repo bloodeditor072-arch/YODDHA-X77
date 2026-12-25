@@ -35,7 +35,7 @@ def test_short_story_mode_is_compact_and_keeps_registered_character():
     assert 150 <= words < 1200
     assert story["character"]["species"] == story["animal"]
     assert len(story["scenes"]) >= 12
-    assert "यस कथाले हामीलाई सिकाउँछ" in story["narration"]
+    assert "अरूको सम्मान गर्नु र आफ्नो जिम्मेवारी पूरा गर्नु" in story["narration"]
 
 
 def test_offline_motion_planner_creates_96_distinct_action_prompts():
