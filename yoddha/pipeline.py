@@ -1373,8 +1373,8 @@ def _synthesize_narration_with_duration(text: str, destination: Path, ffprobe: s
     if not minimum_seconds <= duration <= maximum_seconds:
         raise PipelineError(
             f"Narration audio is {duration:.1f}s after measured TTS pacing retries; "
-            ("short-form production requires 75–135 seconds. " if short_mode else "long-form production requires 8–10 minutes (480–600s). ")
-            + "Refusing to spend GPU time on an incorrectly sized story."
+            f"{'short-form production requires 75–135 seconds. ' if short_mode else 'long-form production requires 8–10 minutes (480–600s). '}"
+            "Refusing to spend GPU time on an incorrectly sized story."
         )
     return duration
 
