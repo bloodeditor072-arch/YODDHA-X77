@@ -5,9 +5,10 @@ from pathlib import Path
 from typing import Any
 
 class KaggleWanVideoProvider:
-    def __init__(self, project_root: Path | None = None, timeout_seconds: int = 345 * 60):
+    def __init__(self, project_root: Path | None = None, timeout_seconds: int | None = None):
         self.root = (project_root or Path.cwd()).resolve()
-        self.timeout_seconds = timeout_seconds
+        configured_timeout = os.environ.get("YODDHA_KAGGLE_TIMEOUT_SECONDS", "9000")
+        self.timeout_seconds = timeout_seconds if timeout_seconds is not None else int(configured_timeout)
         self.kernel_id = os.environ.get("YODDHA_KAGGLE_KERNEL", "sandysharma1/yoddha-x77-animal-scene-generator")
         self.dataset_id = os.environ.get("YODDHA_KAGGLE_DATASET", "sandysharma1/yoddha-story")
         self.cli = os.environ.get("KAGGLE_CLI", "kaggle")
