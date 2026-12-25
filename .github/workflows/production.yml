@@ -69,9 +69,11 @@ jobs:
     # Manual production still requires the explicit free_only approval.
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.free_only == true)
     runs-on: ubuntu-latest
-    timeout-minutes: 360
+    timeout-minutes: 180
 
     env:
+      YODDHA_SHORT_MODE: "true"
+      YODDHA_KAGGLE_TIMEOUT_SECONDS: "9000"
       # The user has explicitly requested daily public YouTube publishing; manual runs still require opt-in.
       PUBLISH: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish)) }}
       STORY_PROVIDER: offline
