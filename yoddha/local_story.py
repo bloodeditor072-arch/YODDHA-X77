@@ -114,7 +114,7 @@ ENDINGS = [
 def _word_count(text):
     return len(text.split())
 
-def generate_story(category: str) -> dict:
+def generate_story(category: str, short_mode: bool = False) -> dict:
     category = category if category in STORY_SEEDS else "नैतिक कथा"
 
     animals = ("Lion", "Tiger", "Bear", "Monkey", "Fox", "Rabbit",
@@ -189,18 +189,26 @@ def generate_story(category: str) -> dict:
         f"वर्षको अन्त्यमा {name} ले पुरानो हिसाब र नयाँ अवस्थाको तुलना गर्‍यो। ऋण अझै बाँकी थियो, तर नियमित भुक्तानी भइरहेको थियो। व्यवसाय सानो भए पनि चलिरहेको थियो र परिवारबीच संवाद बढेको थियो। उसले ठूलो सफलता एकैपटक नआउने, निरन्तर जिम्मेवार प्रयासबाट जीवन बिस्तारै बदलिने कुरा महसुस गर्‍यो।",
     ]
 
-    narration = "\n\n".join(paragraphs)
+    if short_mode:
+        # A complete compact arc: setup, crisis, conflict, reconciliation, resolution.
+        narration = "\n\n".join(
+            [paragraphs[0], paragraphs[2], paragraphs[3], paragraphs[7], paragraphs[12], random.choice(ENDINGS)]
+        )
+    else:
+        narration = "\n\n".join(paragraphs)
     extra = list(expansions)
+    if short_mode:
+        extra = []
     random.shuffle(extra)
     for paragraph in extra:
         if _word_count(narration) >= 1200:
             break
         narration += "\n\n" + paragraph
 
-    if _word_count(narration) < 1200:
+    if not short_mode and _word_count(narration) < 1200:
         raise ValueError("Offline human-life story did not reach the required 1200 words")
 
-    while _word_count(narration) > 1400:
+    while not short_mode and _word_count(narration) > 1400:
         parts = narration.split("\n\n")
         parts.pop()
         narration = "\n\n".join(parts)
