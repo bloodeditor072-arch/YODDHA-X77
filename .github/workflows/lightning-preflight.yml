@@ -2,6 +2,11 @@ name: Lightning AI read-only preflight
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/lightning_preflight.py'
+      - '.github/workflows/lightning-preflight.yml'
 
 permissions:
   contents: read
