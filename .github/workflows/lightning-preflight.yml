@@ -2,16 +2,6 @@ name: Lightning AI read-only preflight
 
 on:
   workflow_dispatch:
-    inputs:
-      teamspace:
-        description: "Exact Lightning AI Teamspace name (not the organization or Studio name)"
-        required: true
-        type: string
-      studio:
-        description: "Existing Studio name"
-        required: true
-        default: "scratch-studio-devbox"
-        type: string
 
 permissions:
   contents: read
@@ -22,16 +12,17 @@ jobs:
     timeout-minutes: 10
     env:
       LIGHTNING_API_KEY: ${{ secrets.LIGHTNING_API_KEY }}
-      LIGHTNING_USER_ID: ${{ secrets.LIGHTNING_USER_ID }}
       LIGHTNING_ORG: bloodeditor072
-      LIGHTNING_TEAMSPACE: ${{ inputs.teamspace }}
-      LIGHTNING_STUDIO: ${{ inputs.studio }}
+      LIGHTNING_TEAMSPACE: bloodeditor072
+      LIGHTNING_STUDIO: scratch-studio-devbox
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Install Lightning SDK
-        run: python -m pip install --disable-pip-version-check "lightning-sdk"
-      - name: Inspect Teamspace and Studio (read-only)
+        run: python -m pip install --disable-pip-version-check --upgrade lightning-sdk
+      - name: Inspect linked Lightning account (read-only)
         run: python scripts/lightning_preflight.py
