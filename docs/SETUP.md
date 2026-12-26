@@ -15,7 +15,6 @@ python -m yoddha --dry-run
 The CLI defaults to a synthetic dry run; `--dry-run` makes that choice explicit.
 Neither command calls production providers or publishes. `--production` invokes
 paid generation providers but does not publish; `--publish` also uploads to
-YouTube and TikTok. Do not use either live mode for testing.
 
 ## GitHub Actions configuration
 
@@ -33,7 +32,6 @@ dry-run step receives no provider secrets.
 | `OPENAI_API_KEY` | Nepali story generation through the OpenAI-compatible endpoint |
 | `PEXELS_API_KEY` | Search and download scene images |
 | `ELEVENLABS_API_KEY` | Nepali voice synthesis |
-| `TIKTOK_ACCESS_TOKEN` | TikTok Content Posting API access token with publishing scope |
 | `YOUTUBE_CLIENT_SECRETS_JSON` | OAuth client JSON for the YouTube Data API |
 | `YOUTUBE_TOKEN_JSON` | Authorized YouTube OAuth token JSON with refresh token |
 
@@ -46,7 +44,6 @@ Optional repository variables:
 | `OPENAI_MODEL` | `gpt-4o-mini` | Chat-completions model |
 | `ELEVENLABS_VOICE_ID` | empty | Voice ID to use with `eleven_multilingual_v2` |
 | `YOUTUBE_PRIVACY_STATUS` | `public` | `public`, `unlisted`, or `private` |
-| `TIKTOK_PRIVACY_LEVEL` | `SELF_ONLY` | Privacy level allowed for the authorized creator |
 
 The Actions workflow runs daily at 02:15 UTC (08:00 Nepal time). Until
 `ENABLE_REAL_PUBLISHING` is set to `true`, both scheduled runs and manual runs
@@ -68,10 +65,8 @@ protect it from manual deletion and retain normal repository backups.
 
 - YouTube uploads use OAuth and resumable 8 MiB media chunks. The uploaded
   video's privacy status is read back and checked before the run succeeds.
-- TikTok uploads use the Content Posting API file-upload/chunk protocol and
   poll the publish-status endpoint. The app and creator must be approved for
   the required scopes and privacy level. Automatic access-token refresh and
-  rotation are not implemented; renew `TIKTOK_ACCESS_TOKEN` before expiry.
 - ElevenLabs calls `POST /v1/text-to-speech/{voice_id}` using
   `eleven_multilingual_v2` and `mp3_44100_128`.
 - Provider HTTP endpoints require HTTPS, except loopback URLs for local tests.
