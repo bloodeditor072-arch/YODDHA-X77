@@ -452,7 +452,7 @@ def test_pipeline_uses_local_shutter_with_registered_character_prompt(monkeypatc
     monkeypatch.setattr(pipeline, "_generate_long_ai_story", lambda *args: story)
     monkeypatch.setattr(pipeline, "generate_motion_scenes", lambda *args: [{"description": "The red panda crosses a mountain bridge carrying her mother's bag, camera follows the walking action, warm morning light illuminates the scene."} for _ in range(96)])
     monkeypatch.setattr(pipeline, "edge_voice", lambda text, destination, **kwargs: destination.write_bytes(b"voice"))
-    monkeypatch.setattr(pipeline, "media_duration", lambda *args, **kwargs: 110.0)
+    monkeypatch.setattr(pipeline, "media_duration", lambda *args, **kwargs: 570.0)
     monkeypatch.setattr(
         pipeline, "_run_media",
         lambda command: Path(command[-1]).write_bytes(b"thumbnail" * 200),
