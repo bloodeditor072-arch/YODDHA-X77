@@ -1,0 +1,2 @@
+shell-init: error retrieving current directory: getcwd: cannot access parent directories: Operation not permitted
+/bin/zsh: can't open input file: /Users/sandibsharma/Desktop/YODDHA-X77/run_daily.sh

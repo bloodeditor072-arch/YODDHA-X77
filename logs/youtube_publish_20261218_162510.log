@@ -1,0 +1,131 @@
+AI STORY FAILED; USING LOCAL NEPALI FALLBACK: ProviderError: Every generated scene must have a description
+STORY SOURCE: LOCAL FALLBACK
+SCENE 1: VIDEO UNAVAILABLE; USING PEXELS PHOTO FALLBACK: No relevant openly licensed Commons video found for scene: Nepal cinematic landscape of सिन्धुलीको घुमाउरो पहाडी बाटो at sunrise
+SCENE 1: PEXELS PHOTO FAILED; TRYING WIKIMEDIA COMMONS: Pexels scene image generation failed: HTTP Error 403: Forbidden
+SCENE 1: COMMONS PHOTO FALLBACK READY
+SCENE 2: VIDEO UNAVAILABLE; USING PEXELS PHOTO FALLBACK: No relevant openly licensed Commons video found for scene: Nepali village life, अर्जुन walking through a traditional village
+SCENE 2: PEXELS PHOTO FAILED; TRYING WIKIMEDIA COMMONS: Pexels scene image generation failed: HTTP Error 403: Forbidden
+SCENE 2: COMMONS PHOTO FALLBACK READY
+SCENE 3: VIDEO UNAVAILABLE; USING PEXELS PHOTO FALLBACK: No relevant openly licensed Commons video found for scene: Nepali villagers discussing a difficult situation together
+SCENE 3: PEXELS PHOTO FAILED; TRYING WIKIMEDIA COMMONS: Pexels scene image generation failed: HTTP Error 403: Forbidden
+SCENE 3: COMMONS PHOTO FALLBACK READY
+SCENE 4: VIDEO UNAVAILABLE; USING PEXELS PHOTO FALLBACK: HTTP Error 429: Too Many Requests
+SCENE 4: PEXELS PHOTO FAILED; TRYING WIKIMEDIA COMMONS: Pexels scene image generation failed: HTTP Error 403: Forbidden
+Traceback (most recent call last):
+  File "/Users/sandibsharma/Desktop/GORKHALI_X_SERVER/YODDHA-X77-INTEGRATION-BACKUP/YODDHA-X77/yoddha/pipeline.py", line 719, in run_pipeline
+    _create_scene_video(
+    ~~~~~~~~~~~~~~~~~~~^
+        description,
+        ^^^^^^^^^^^^
+    ...<2 lines>...
+        index,
+        ^^^^^^
+    )
+    ^
+  File "/Users/sandibsharma/Desktop/GORKHALI_X_SERVER/YODDHA-X77-INTEGRATION-BACKUP/YODDHA-X77/yoddha/pipeline.py", line 381, in _create_scene_video
+    data = get_commons_pages({
+        "action": "query",
+    ...<6 lines>...
+        "iiprop": "url|mime|extmetadata",
+    })
+  File "/Users/sandibsharma/Desktop/GORKHALI_X_SERVER/YODDHA-X77-INTEGRATION-BACKUP/YODDHA-X77/yoddha/pipeline.py", line 310, in get_commons_pages
+    with urllib.request.urlopen(request, timeout=45) as response:
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/urllib/request.py", line 187, in urlopen
+    return opener.open(url, data, timeout)
+           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/urllib/request.py", line 495, in open
+    response = meth(req, response)
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/urllib/request.py", line 604, in http_response
+    response = self.parent.error(
+        'http', request, response, code, msg, hdrs)
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/urllib/request.py", line 533, in error
+    return self._call_chain(*args)
+           ~~~~~~~~~~~~~~~~^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/urllib/request.py", line 466, in _call_chain
+    result = func(*args)
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/urllib/request.py", line 613, in http_error_default
+    raise HTTPError(req.full_url, code, msg, hdrs, fp)
+urllib.error.HTTPError: HTTP Error 429: Too Many Requests
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/sandibsharma/Desktop/GORKHALI_X_SERVER/YODDHA-X77-INTEGRATION-BACKUP/YODDHA-X77/yoddha/pipeline.py", line 87, in _create_scene_image
+    with urllib.request.urlopen(request, timeout=45) as response:
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/urllib/request.py", line 187, in urlopen
+    return opener.open(url, data, timeout)
+           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/urllib/request.py", line 495, in open
+    response = meth(req, response)
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/urllib/request.py", line 604, in http_response
+    response = self.parent.error(
+        'http', request, response, code, msg, hdrs)
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/urllib/request.py", line 533, in error
+    return self._call_chain(*args)
+           ~~~~~~~~~~~~~~~~^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/urllib/request.py", line 466, in _call_chain
+    result = func(*args)
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/urllib/request.py", line 613, in http_error_default
+    raise HTTPError(req.full_url, code, msg, hdrs, fp)
+urllib.error.HTTPError: HTTP Error 403: Forbidden
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/sandibsharma/Desktop/GORKHALI_X_SERVER/YODDHA-X77-INTEGRATION-BACKUP/YODDHA-X77/yoddha/pipeline.py", line 734, in run_pipeline
+    _create_scene_image(
+    ~~~~~~~~~~~~~~~~~~~^
+        description,
+        ^^^^^^^^^^^^
+    ...<3 lines>...
+        settings.pexels_api_key,
+        ^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/Users/sandibsharma/Desktop/GORKHALI_X_SERVER/YODDHA-X77-INTEGRATION-BACKUP/YODDHA-X77/yoddha/pipeline.py", line 125, in _create_scene_image
+    raise PipelineError(
+        f"Pexels scene image generation failed: {error}"
+    ) from error
+yoddha.errors.PipelineError: Pexels scene image generation failed: HTTP Error 403: Forbidden
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "<frozen runpy>", line 201, in _run_module_as_main
+  File "<frozen runpy>", line 87, in _run_code
+  File "/Users/sandibsharma/Desktop/GORKHALI_X_SERVER/YODDHA-X77-INTEGRATION-BACKUP/YODDHA-X77/yoddha/__main__.py", line 3, in <module>
+    raise SystemExit(main())
+                     ~~~~^^
+  File "/Users/sandibsharma/Desktop/GORKHALI_X_SERVER/YODDHA-X77-INTEGRATION-BACKUP/YODDHA-X77/yoddha/cli.py", line 23, in main
+    result = run_pipeline(settings, publish=publish)
+  File "/Users/sandibsharma/Desktop/GORKHALI_X_SERVER/YODDHA-X77-INTEGRATION-BACKUP/YODDHA-X77/yoddha/pipeline.py", line 747, in run_pipeline
+    _create_scene_commons_image(
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+        description,
+        ^^^^^^^^^^^^
+    ...<2 lines>...
+        settings.ffmpeg,
+        ^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/Users/sandibsharma/Desktop/GORKHALI_X_SERVER/YODDHA-X77-INTEGRATION-BACKUP/YODDHA-X77/yoddha/pipeline.py", line 194, in _create_scene_commons_image
+    with urllib.request.urlopen(request, timeout=45) as response:
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/urllib/request.py", line 187, in urlopen
+    return opener.open(url, data, timeout)
+           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/urllib/request.py", line 495, in open
+    response = meth(req, response)
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/urllib/request.py", line 604, in http_response
+    response = self.parent.error(
+        'http', request, response, code, msg, hdrs)
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/urllib/request.py", line 533, in error
+    return self._call_chain(*args)
+           ~~~~~~~~~~~~~~~~^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/urllib/request.py", line 466, in _call_chain
+    result = func(*args)
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/urllib/request.py", line 613, in http_error_default
+    raise HTTPError(req.full_url, code, msg, hdrs, fp)
+urllib.error.HTTPError: HTTP Error 429: Too Many Requests

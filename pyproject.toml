@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "yoddha-x77"
+version = "0.1.0"
+description = "Automated Nepali story-video production and publishing pipeline"
+requires-python = ">=3.11"
+dependencies = [
+    "edge-tts>=7.4,<8",
+  "google-api-python-client>=2.120,<3",
+  "google-auth-oauthlib>=1.2,<2",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8,<9", "numpy>=1.26,<3", "Pillow>=10,<13"]
+
+[project.scripts]
+yoddha = "yoddha.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["yoddha*"]
+exclude = ["logs*", "tests*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
