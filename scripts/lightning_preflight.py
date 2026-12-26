@@ -28,26 +28,36 @@ def main() -> int:
     print(f"Requested Teamspace: {args.teamspace}")
     print(f"Requested Studio: {args.studio}")
 
-    # Resolve Teamspaces from the owning Organization's authoritative list.
+    # Search both the Organization's Teamspaces and all Teamspaces visible
+    # to the authenticated user. The requested Teamspace may be personal-owned.
     try:
+        org_teamspaces = []
         if args.org:
             org = Organization(args.org)
             print(f"Organization resolved: {org.name}")
-            teamspaces = list(org.teamspaces)
-        else:
-            teamspaces = list(Teamspace.list())
+            org_teamspaces = list(org.teamspaces)
+            for item in org_teamspaces:
+                owner = getattr(item, "owner", None)
+                owner_name = getattr(owner, "name", "unknown") if owner is not None else "unknown"
+                print(f"Organization Teamspace: {item.name} | owner={owner_name}")
 
-        for item in teamspaces:
+        user_teamspaces = list(Teamspace.list())
+        for item in user_teamspaces:
             owner = getattr(item, "owner", None)
             owner_name = getattr(owner, "name", "unknown") if owner is not None else "unknown"
-            print(f"Available Teamspace: {item.name} | owner={owner_name}")
+            print(f"Visible Teamspace: {item.name} | owner={owner_name}")
 
-        teamspace = next((item for item in teamspaces if item.name == args.teamspace), None)
-        if teamspace is None:
+        org_matches = [item for item in org_teamspaces if item.name == args.teamspace]
+        user_matches = [item for item in user_teamspaces if item.name == args.teamspace]
+        if org_matches:
+            teamspace = org_matches[0]
+        elif user_matches:
+            teamspace = user_matches[0]
+        else:
+            available = sorted({item.name for item in org_teamspaces + user_teamspaces})
             print(
-                f"ERROR: Teamspace '{args.teamspace}' was not returned for "
-                f"Organization '{args.org}'. Check whether the Teamspace belongs "
-                f"to this Organization or to the personal account.",
+                f"ERROR: Teamspace '{args.teamspace}' was not found. "
+                f"Visible names: {', '.join(available) if available else '(none)'}.",
                 file=sys.stderr,
             )
             return 1
@@ -55,8 +65,7 @@ def main() -> int:
         print(f"Teamspace resolved: {teamspace.name}")
     except Exception as exc:
         print(
-            f"ERROR: Could not list Teamspaces for "
-            f"'{args.org or 'authenticated user'}': {type(exc).__name__}: {exc}",
+            f"ERROR: Could not enumerate Teamspaces: {type(exc).__name__}: {exc}",
             file=sys.stderr,
         )
         return 1
