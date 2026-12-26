@@ -35,7 +35,7 @@ def main() -> int:
         if args.org:
             org = Organization(args.org)
             print(f"Organization resolved: {org.name}")
-            teamspace = Teamspace(args.teamspace, org=org)
+            teamspace = Teamspace(args.teamspace, owner=org)
         else:
             teamspace = Teamspace(args.teamspace)
         print(f"Teamspace resolved: {teamspace.name}")
