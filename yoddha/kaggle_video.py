@@ -62,6 +62,37 @@ class KaggleWanVideoProvider:
         (dataset_dir / "story.json").write_text(json.dumps(story, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         self._run(["datasets", "version", "-p", str(dataset_dir), "-m", f"YODDHA story {story.get('id','daily')}", "--dir-mode", "zip"], timeout=1800)
 
+        # A previous GitHub run may have left this same Kaggle kernel executing.
+        # Pushing it again while RUNNING can consume another batch GPU slot and
+        # trigger Kaggle's account-wide session limit. Wait before submitting.
+        preflight_deadline = time.monotonic() + min(self.timeout_seconds, 1800)
+        while True:
+            try:
+                existing_status = self._run_readonly_with_retry(
+                    ["kernels", "status", self.kernel_id], timeout=120
+                )
+            except (RuntimeError, subprocess.TimeoutExpired):
+                # A kernel with no prior execution may have no status yet.
+                existing_status = ""
+            status_matches = re.findall(
+                r"\\b(RUNNING|QUEUED|COMPLETE|ERROR|CANCELLED|CANCELED|FAILED)\\b",
+                existing_status.upper(),
+            )
+            existing_terminal = status_matches[-1] if status_matches else ""
+            if existing_terminal not in {"RUNNING", "QUEUED"}:
+                break
+            if time.monotonic() >= preflight_deadline:
+                raise TimeoutError(
+                    f"Existing Kaggle kernel {self.kernel_id} remained "
+                    f"{existing_terminal} for 30 minutes; refusing to push a "
+                    f"second GPU session. Last status: {existing_status[-4000:]}"
+                )
+            print(
+                f"KAGGLE EXISTING SESSION: kernel is {existing_terminal}; "
+                "waiting before submitting a new GPU run."
+            )
+            time.sleep(60)
+
         # The notebook imports worker.py from a separate Kaggle dataset. Version
         # that dataset from the exact repository worker before pushing the kernel;
         # otherwise Kaggle silently executes an old worker copy.
