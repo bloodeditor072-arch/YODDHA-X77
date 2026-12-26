@@ -1,0 +1,28 @@
+name: Lightning AI read-only preflight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      LIGHTNING_API_KEY: ${{ secrets.LIGHTNING_API_KEY }}
+      LIGHTNING_ORG: bloodeditor072
+      LIGHTNING_TEAMSPACE: bloodeditor072
+      LIGHTNING_STUDIO: scratch-studio-devbox
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Lightning SDK
+        run: python -m pip install --disable-pip-version-check --upgrade lightning-sdk
+      - name: Inspect linked Lightning account (read-only)
+        run: python scripts/lightning_preflight.py
