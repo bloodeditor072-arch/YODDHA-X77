@@ -75,7 +75,7 @@ class KaggleWanVideoProvider:
                 # A kernel with no prior execution may have no status yet.
                 existing_status = ""
             status_matches = re.findall(
-                r"\\b(RUNNING|QUEUED|COMPLETE|ERROR|CANCELLED|CANCELED|FAILED)\\b",
+                r"\b(RUNNING|QUEUED|COMPLETE|ERROR|CANCELLED|CANCELED|FAILED)\b",
                 existing_status.upper(),
             )
             existing_terminal = status_matches[-1] if status_matches else ""
