@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 10
     env:
       LIGHTNING_API_KEY: ${{ secrets.LIGHTNING_API_KEY }}
-      LIGHTNING_ORG: 'Bloodeditor072 Org'
+      LIGHTNING_ORG: 'bloodeditor072-org'
       LIGHTNING_TEAMSPACE: default-project
       LIGHTNING_STUDIO: 'Yoddha X77'
     steps:
