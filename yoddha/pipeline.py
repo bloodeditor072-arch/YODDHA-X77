@@ -1231,9 +1231,18 @@ def _publish_youtube_shorts(settings, store, story, video_path):
     }]
 
 
-def _create_youtube_episode_parts(settings, story, video_path):
-    """Split a validated 8–10 minute master into sequential 1–3 minute episodes."""
+def _create_youtube_episode_parts(settings, story, video_path, short_mode=False):
+    """Return a short master unchanged or split a validated long master into episodes."""
     duration = media_duration(Path(video_path), settings.ffprobe)
+    if short_mode:
+        if not 75 <= duration <= 135:
+            raise PipelineError(f"Short master must be 75–135s; got {duration:.1f}s")
+        validate_video(
+            Path(video_path), settings.ffprobe, ffmpeg=settings.ffmpeg,
+            min_duration=75, max_duration=135,
+        )
+        print(f"YOUTUBE SHORT FILM: VERIFIED ({duration:.1f}s)")
+        return [Path(video_path)]
     if not 480 <= duration <= 600:
         raise PipelineError(
             f"Episode splitting requires a validated 8–10 minute master; got {duration:.1f}s"
@@ -1334,10 +1343,10 @@ def _generate_long_ai_story(settings, story_style, story_topic):
         f"AI story too short after 3 attempts: {last_word_count} words"
     )
 
-def _synthesize_narration_with_duration(text: str, destination: Path, ffprobe: str) -> float:
+def _synthesize_narration_with_duration(text: str, destination: Path, ffprobe: str, short_mode: bool = False) -> float:
     """Generate free Nepali narration and adjust its speaking rate from measured duration."""
-    target_seconds = 570.0
-    minimum_seconds, maximum_seconds = 480.0, 600.0
+    target_seconds = 110.0 if short_mode else 570.0
+    minimum_seconds, maximum_seconds = (75.0, 135.0) if short_mode else (480.0, 600.0)
     current_rate = 8
     edge_voice(text, destination)
     duration = media_duration(destination, ffprobe)
@@ -1364,7 +1373,7 @@ def _synthesize_narration_with_duration(text: str, destination: Path, ffprobe: s
     if not minimum_seconds <= duration <= maximum_seconds:
         raise PipelineError(
             f"Narration audio is {duration:.1f}s after measured TTS pacing retries; "
-            "long-form production requires 8–10 minutes (480–600s). "
+            f"{'short-form production requires 75–135 seconds. ' if short_mode else 'long-form production requires 8–10 minutes (480–600s). '}"
             "Refusing to spend GPU time on an incorrectly sized story."
         )
     return duration
@@ -1397,6 +1406,7 @@ def run_pipeline(settings: Settings, publish=False):
     settings.require_production_credentials()
 
     store = StateStore(settings.state_directory)
+    short_mode = os.environ.get("YODDHA_SHORT_MODE", "false").strip().lower() in {"1", "true", "yes"}
 
     if publish:
         _require_publish_credentials(settings)
@@ -1440,8 +1450,9 @@ def run_pipeline(settings: Settings, publish=False):
     elif settings.story_provider == "offline":
         # Free-only route: deterministic local Nepali story generation.
         # This path makes no external LLM/API request.
-        story = generate_local_story("दुःखद भावनात्मक पारिवारिक कथा")
+        story = generate_local_story("दुःखद भावनात्मक पारिवारिक कथा", short_mode=short_mode)
         print("STORY SOURCE: OFFLINE LOCAL NEPALI STORY ENGINE")
+        print("PRODUCTION MODE: SHORT AI FILM (75–135s)" if short_mode else "PRODUCTION MODE: LONG AI FILM")
     elif settings.story_provider == "api" and settings.openai_api_key.strip():
         # Channel editorial direction: original tear-jerking family/social dramas only.
         story_style = "emotional"
@@ -1480,7 +1491,7 @@ def run_pipeline(settings: Settings, publish=False):
 
     voice_path = story_directory / "narration.mp3"
     voice_duration = _synthesize_narration_with_duration(
-        story["narration"], voice_path, settings.ffprobe
+        story["narration"], voice_path, settings.ffprobe, short_mode=short_mode
     )
     shot_count = math.ceil(voice_duration / 5.0)
     try:
@@ -1591,7 +1602,8 @@ def run_pipeline(settings: Settings, publish=False):
     )
     validation = validate_video(
         video_path, settings.ffprobe, ffmpeg=settings.ffmpeg,
-        min_duration=480, max_duration=600,
+        min_duration=75 if short_mode else 480,
+        max_duration=135 if short_mode else 600,
     )
 
     result = {
@@ -1607,7 +1619,7 @@ def run_pipeline(settings: Settings, publish=False):
 
     # Publish sequential 1–3 minute story episodes instead of one 8–10 minute upload.
     # Keep the master locally for audit/recovery; never publish it as a duplicate full-length movie.
-    episode_paths = _create_youtube_episode_parts(settings, story, video_path)
+    episode_paths = _create_youtube_episode_parts(settings, story, video_path, short_mode=short_mode)
     result["episode_parts"] = [str(path) for path in episode_paths]
 
     if publish:

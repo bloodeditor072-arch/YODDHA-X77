@@ -5,7 +5,7 @@ import math
 import pytest
 
 from yoddha.config import Settings
-from yoddha.local_story import generate_story
+from yoddha.local_story import ENDINGS, generate_story
 from yoddha.shot_planner import plan_motion_scenes
 
 
@@ -27,6 +27,15 @@ def test_offline_story_is_full_length_and_has_registered_character():
     assert story["character"]["species"] == story["animal"]
     assert len(story["scenes"]) >= 12
     assert all(story["character"]["name"] in scene["description"] for scene in story["scenes"])
+
+
+def test_short_story_mode_is_compact_and_keeps_registered_character():
+    story = generate_story("दुःखद भावनात्मक पारिवारिक कथा", short_mode=True)
+    words = len(story["narration"].split())
+    assert 150 <= words < 1200
+    assert story["character"]["species"] == story["animal"]
+    assert len(story["scenes"]) >= 12
+    assert any(story["narration"].endswith(ending) for ending in ENDINGS)
 
 
 def test_offline_motion_planner_creates_96_distinct_action_prompts():

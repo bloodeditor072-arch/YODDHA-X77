@@ -29,6 +29,23 @@ def test_episode_split_creates_three_validated_parts(monkeypatch, tmp_path):
     assert all(item[1]["max_duration"] == 180 for item in validations)
 
 
+def test_short_master_is_returned_as_one_validated_upload(monkeypatch, tmp_path):
+    master = tmp_path / "final.mp4"
+    master.write_bytes(b"master-video" * 200)
+    settings = type("Settings", (), {"ffmpeg": "ffmpeg", "ffprobe": "ffprobe"})()
+    monkeypatch.setattr(pipeline, "media_duration", lambda *args, **kwargs: 110.0)
+    validations = []
+    monkeypatch.setattr(
+        pipeline, "validate_video",
+        lambda path, *args, **kwargs: validations.append((Path(path), kwargs)) or {"duration": 110},
+    )
+    parts = pipeline._create_youtube_episode_parts(settings, {"title": "कथा"}, master, short_mode=True)
+    assert parts == [master]
+    assert len(validations) == 1
+    assert validations[0][1]["min_duration"] == 75
+    assert validations[0][1]["max_duration"] == 135
+
+
 def test_episode_story_has_sequential_title_and_its_own_narration():
     story = {
         "title": "आमाको सपना",
