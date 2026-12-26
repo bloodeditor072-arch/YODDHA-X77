@@ -765,7 +765,7 @@ def test_narration_duration_fails_closed_after_bounded_retries(monkeypatch, tmp_
         pipeline._synthesize_narration_with_duration(
             "लामो नेपाली कथा", tmp_path / "narration.mp3", "ffprobe"
         )
-    assert len(calls) == 7
+    assert calls == ["+8%", "+24%", "+42%", "+50%"]
 
 
 def test_short_narration_with_small_overrun_is_repaced_into_safe_window(monkeypatch, tmp_path):
