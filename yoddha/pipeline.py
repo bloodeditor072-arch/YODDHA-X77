@@ -1345,28 +1345,40 @@ def _generate_long_ai_story(settings, story_style, story_topic):
 
 def _synthesize_narration_with_duration(text: str, destination: Path, ffprobe: str, short_mode: bool = False) -> float:
     """Generate free Nepali narration and adjust its speaking rate from measured duration."""
-    target_seconds = 110.0 if short_mode else 570.0
+    # Aim well inside the allowed window. The previous 110s target left too
+    # little safety margin for Edge TTS timing variation on Nepali narration.
+    target_seconds = 120.0 if short_mode else 540.0
     minimum_seconds, maximum_seconds = (75.0, 135.0) if short_mode else (480.0, 600.0)
     current_rate = 8
-    edge_voice(text, destination)
+    edge_voice(text, destination, rate=f"{current_rate:+d}%")
     duration = media_duration(destination, ffprobe)
 
-    # Edge TTS duration varies with the actual Nepali text. Measure each render and
-    # adjust only when necessary; never send an out-of-range narration to the GPU.
-    for _ in range(3):
+    # Measure every render and make bounded, progressively faster/slower retries.
+    # A short-form story must pass the measured duration gate before GPU work begins.
+    for attempt in range(6):
         if minimum_seconds <= duration <= maximum_seconds:
+            print(
+                f"NARRATION DURATION: VERIFIED ({duration:.1f}s; "
+                f"target {target_seconds:.0f}s; attempt {attempt + 1}/7)"
+            )
             return duration
 
         estimated_rate = round(
             ((1.0 + current_rate / 100.0) * duration / target_seconds - 1.0) * 100
         )
-        next_rate = max(-5, min(25, estimated_rate))
+        next_rate = max(-5, min(50, estimated_rate))
         if next_rate == current_rate:
-            next_rate = max(-5, min(25, current_rate + (2 if duration > maximum_seconds else -2)))
+            next_rate = max(
+                -5, min(50, current_rate + (3 if duration > maximum_seconds else -3))
+            )
         if next_rate == current_rate:
             break
 
         current_rate = next_rate
+        print(
+            f"NARRATION PACING RETRY {attempt + 1}/6: "
+            f"measured {duration:.1f}s; retrying at {current_rate:+d}%"
+        )
         edge_voice(text, destination, rate=f"{current_rate:+d}%")
         duration = media_duration(destination, ffprobe)
 
