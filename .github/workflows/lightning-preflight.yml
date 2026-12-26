@@ -18,7 +18,7 @@ jobs:
     env:
       LIGHTNING_API_KEY: ${{ secrets.LIGHTNING_API_KEY }}
       LIGHTNING_ORG: 'bloodeditor072-org'
-      LIGHTNING_TEAMSPACE: default-project
+      LIGHTNING_TEAMSPACE: 'Yoddha X77'
       LIGHTNING_STUDIO: 'Yoddha X77'
     steps:
       - name: Checkout repository
