@@ -8,8 +8,8 @@ import sys
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--teamspace", default=os.getenv("LIGHTNING_TEAMSPACE", "bloodeditor072"))
-    parser.add_argument("--studio", default=os.getenv("LIGHTNING_STUDIO", "scratch-studio-devbox"))
+    parser.add_argument("--teamspace", default=os.getenv("LIGHTNING_TEAMSPACE", "default-project"))
+    parser.add_argument("--studio", default=os.getenv("LIGHTNING_STUDIO", "Yoddha X77"))
     args = parser.parse_args()
 
     if not os.getenv("LIGHTNING_API_KEY", "").strip():
