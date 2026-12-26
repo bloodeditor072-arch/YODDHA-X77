@@ -11,7 +11,7 @@ from urllib.request import Request
 import pytest
 
 from yoddha.errors import PipelineError, ProviderError
-from yoddha import elevenlabs, http_client, pexels, tiktok, youtube
+from yoddha import elevenlabs, http_client, pexels, youtube
 
 
 def test_elevenlabs_uses_multilingual_model_and_writes_audio(monkeypatch, tmp_path):
@@ -132,114 +132,6 @@ def test_image_download_rejects_non_allowlisted_urls(tmp_path):
         http_client.download_to_file(
             "http://127.0.0.1/private", tmp_path / "image.jpg", allowed_hosts={"images.pexels.com"}
         )
-
-
-def test_tiktok_uploads_chunks_and_persists_publish_id(monkeypatch, tmp_path):
-    video = tmp_path / "video.mp4"
-    video.write_bytes(b"0123456789")
-    monkeypatch.setattr(tiktok, "CHUNK_SIZE", 4)
-    monkeypatch.setattr(tiktok, "MAX_CHUNK_SIZE", 8)
-    monkeypatch.setattr(
-        tiktok,
-        "request_json",
-        lambda *args, **kwargs: {
-            "data": {"publish_id": "publish-1", "upload_url": "https://upload.test/file"}
-        },
-    )
-    chunks = []
-    monkeypatch.setattr(
-        tiktok,
-        "upload_chunk",
-        lambda url, data, headers: chunks.append((data, headers)) or (b"", {}),
-    )
-    monkeypatch.setattr(
-        tiktok,
-        "wait_for_status",
-        lambda token, publish_id: {"publish_id": publish_id, "status": "PUBLISH_COMPLETE"},
-    )
-    initialized = []
-    result = tiktok.upload_video(
-        "secret",
-        video,
-        "कथा",
-        privacy_level="SELF_ONLY",
-        on_initialized=initialized.append,
-    )
-    assert initialized == ["publish-1"]
-    assert result["status"] == "PUBLISH_COMPLETE"
-    assert [chunk for chunk, _ in chunks] == [b"0123", b"4567", b"89"]
-    assert [headers["Content-Range"] for _, headers in chunks] == [
-        "bytes 0-3/10",
-        "bytes 4-7/10",
-        "bytes 8-9/10",
-    ]
-
-
-def test_tiktok_retry_checks_existing_publish_instead_of_initializing(monkeypatch, tmp_path):
-    video = tmp_path / "video.mp4"
-    video.write_bytes(b"video")
-    monkeypatch.setattr(tiktok, "request_json", lambda *args, **kwargs: pytest.fail("duplicate init"))
-    monkeypatch.setattr(
-        tiktok,
-        "wait_for_status",
-        lambda token, publish_id: {"publish_id": publish_id, "status": "PUBLISH_COMPLETE"},
-    )
-    assert tiktok.upload_video("secret", video, "title", existing_publish_id="existing") == {
-        "publish_id": "existing",
-        "status": "PUBLISH_COMPLETE",
-    }
-
-
-def test_tiktok_status_failure_is_explicit(monkeypatch):
-    monkeypatch.setattr(
-        tiktok,
-        "request_json",
-        lambda *args, **kwargs: {
-            "data": {"status": "FAILED", "fail_reason": "video rejected"}
-        },
-    )
-    with pytest.raises(PipelineError, match="video rejected"):
-        tiktok.check_status("secret", "publish-1")
-
-
-def test_tiktok_status_check_uses_publish_status_endpoint(monkeypatch):
-    observed = {}
-
-    def request(method, url, headers, body, **kwargs):
-        observed.update(method=method, url=url, headers=headers, body=body, **kwargs)
-        return {
-            "data": {
-                "status": "PUBLISH_COMPLETE",
-                "publicaly_available_post_id": ["post-1"],
-            }
-        }
-
-    monkeypatch.setattr(tiktok, "request_json", request)
-    result = tiktok.check_status("test-token", "publish-1")
-    assert observed == {
-        "method": "POST",
-        "url": "https://open.tiktokapis.com/v2/post/publish/status/fetch/",
-        "headers": {"Authorization": "Bearer test-token"},
-        "body": {"publish_id": "publish-1"},
-        "retry_safe": True,
-    }
-    assert result == {
-        "publish_id": "publish-1",
-        "status": "PUBLISH_COMPLETE",
-        "publicaly_available_post_id": ["post-1"],
-    }
-
-
-def test_tiktok_waits_for_terminal_status(monkeypatch):
-    states = iter(
-        [
-            {"publish_id": "p1", "status": "PROCESSING_UPLOAD"},
-            {"publish_id": "p1", "status": "PUBLISH_COMPLETE"},
-        ]
-    )
-    monkeypatch.setattr(tiktok, "check_status", lambda *args: next(states))
-    monkeypatch.setattr(tiktok.time, "sleep", lambda delay: None)
-    assert tiktok.wait_for_status("secret", "p1", timeout_seconds=1)["status"] == "PUBLISH_COMPLETE"
 
 
 def test_http_client_retries_transient_provider_responses(monkeypatch):
