@@ -12,9 +12,9 @@ jobs:
     timeout-minutes: 10
     env:
       LIGHTNING_API_KEY: ${{ secrets.LIGHTNING_API_KEY }}
-      LIGHTNING_ORG: bloodeditor072
-      LIGHTNING_TEAMSPACE: bloodeditor072
-      LIGHTNING_STUDIO: scratch-studio-devbox
+      LIGHTNING_ORG: 'Bloodeditor072 Org'
+      LIGHTNING_TEAMSPACE: default-project
+      LIGHTNING_STUDIO: 'Yoddha X77'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
