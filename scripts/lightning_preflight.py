@@ -28,32 +28,37 @@ def main() -> int:
     print(f"Requested Teamspace: {args.teamspace}")
     print(f"Requested Studio: {args.studio}")
 
-    # Resolve the known Teamspace directly under the confirmed organization.
-    # Listing APIs can omit organization-owned spaces; direct lookup is the
-    # documented SDK path and does not create a Teamspace.
+    # Resolve Teamspaces from the owning Organization's authoritative list.
     try:
         if args.org:
             org = Organization(args.org)
             print(f"Organization resolved: {org.name}")
-            teamspace = Teamspace(args.teamspace, owner=org)
+            teamspaces = list(org.teamspaces)
         else:
-            teamspace = Teamspace(args.teamspace)
+            teamspaces = list(Teamspace.list())
+
+        for item in teamspaces:
+            owner = getattr(item, "owner", None)
+            owner_name = getattr(owner, "name", "unknown") if owner is not None else "unknown"
+            print(f"Available Teamspace: {item.name} | owner={owner_name}")
+
+        teamspace = next((item for item in teamspaces if item.name == args.teamspace), None)
+        if teamspace is None:
+            print(
+                f"ERROR: Teamspace '{args.teamspace}' was not returned for "
+                f"Organization '{args.org}'. Check whether the Teamspace belongs "
+                f"to this Organization or to the personal account.",
+                file=sys.stderr,
+            )
+            return 1
+
         print(f"Teamspace resolved: {teamspace.name}")
-        owner = getattr(teamspace, "owner", None)
-        if owner is not None:
-            print(f"Teamspace owner: {getattr(owner, 'name', 'unknown')}")
     except Exception as exc:
         print(
-            f"ERROR: Direct Teamspace lookup failed for "
-            f"'{args.org}/{args.teamspace}': {type(exc).__name__}: {exc}",
+            f"ERROR: Could not list Teamspaces for "
+            f"'{args.org or 'authenticated user'}': {type(exc).__name__}: {exc}",
             file=sys.stderr,
         )
-        try:
-            print("Visible Organizations:")
-            for item in Organization.list():
-                print(f"- {item.name}")
-        except Exception as list_exc:
-            print(f"WARNING: Organization listing failed: {type(list_exc).__name__}: {list_exc}")
         return 1
 
     try:
