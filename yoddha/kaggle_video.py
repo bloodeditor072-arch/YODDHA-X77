@@ -80,7 +80,23 @@ class KaggleWanVideoProvider:
         ], timeout=1800)
 
         kernel_dir = self.root / "kaggle/yoddha-animal-scenes"
-        self._run(["kernels", "push", "-p", str(kernel_dir)], timeout=1800)
+        # Kaggle free accounts can temporarily reject a push while two batch
+        # GPU sessions are still allocated. Retry only this explicit quota
+        # response; never retry other push failures or start duplicate jobs.
+        for push_attempt in range(1, 7):
+            try:
+                self._run(["kernels", "push", "-p", str(kernel_dir)], timeout=1800)
+                break
+            except RuntimeError as error:
+                if "Maximum batch GPU session count" not in str(error) or push_attempt == 6:
+                    raise
+                delay = 120
+                print(
+                    "KAGGLE GPU QUOTA BUSY: waiting "
+                    f"{delay}s before retry {push_attempt + 1}/6; "
+                    "no duplicate kernel push was started."
+                )
+                time.sleep(delay)
 
         def kernel_diagnostics(status_output: str) -> str:
             """Fetch the notebook's actual execution logs when Kaggle reports failure."""
