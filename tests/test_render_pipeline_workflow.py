@@ -747,8 +747,8 @@ def test_narration_duration_is_measured_and_retried_before_gpu(monkeypatch, tmp_
     )
 
     assert duration == 570.0
-    assert calls[0] is None
-    assert calls[1] == "+14%"
+    assert calls[0] == "+8%"
+    assert calls[1] == "+20%"
 
 
 def test_narration_duration_fails_closed_after_bounded_retries(monkeypatch, tmp_path):
@@ -765,4 +765,24 @@ def test_narration_duration_fails_closed_after_bounded_retries(monkeypatch, tmp_
         pipeline._synthesize_narration_with_duration(
             "लामो नेपाली कथा", tmp_path / "narration.mp3", "ffprobe"
         )
-    assert len(calls) == 3
+    assert calls == ["+8%", "+24%", "+42%", "+50%"]
+
+
+def test_short_narration_with_small_overrun_is_repaced_into_safe_window(monkeypatch, tmp_path):
+    calls = []
+    durations = iter([135.3, 124.5])
+
+    def fake_voice(text, destination, rate=None):
+        calls.append(rate)
+        destination.write_bytes(b"audio")
+
+    monkeypatch.setattr(pipeline, "edge_voice", fake_voice)
+    monkeypatch.setattr(pipeline, "media_duration", lambda *args: next(durations))
+
+    duration = pipeline._synthesize_narration_with_duration(
+        "छोटो नेपाली कथा", tmp_path / "short-narration.mp3", "ffprobe",
+        short_mode=True,
+    )
+
+    assert duration == 124.5
+    assert calls == ["+8%", "+22%"]
