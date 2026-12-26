@@ -24,6 +24,8 @@ jobs:
       LIGHTNING_API_KEY: ${{ secrets.LIGHTNING_API_KEY }}
       LIGHTNING_USER_ID: ${{ secrets.LIGHTNING_USER_ID }}
       LIGHTNING_ORG: bloodeditor072
+      LIGHTNING_TEAMSPACE: ${{ inputs.teamspace }}
+      LIGHTNING_STUDIO: ${{ inputs.studio }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -32,4 +34,4 @@ jobs:
       - name: Install Lightning SDK
         run: python -m pip install --disable-pip-version-check "lightning-sdk"
       - name: Inspect Teamspace and Studio (read-only)
-        run: python scripts/lightning_preflight.py --teamspace "${{ inputs.teamspace }}" --studio "${{ inputs.studio }}"
+        run: python scripts/lightning_preflight.py
