@@ -93,6 +93,29 @@ def test_render_creates_landscape_video_without_burned_in_subtitles(tmp_path):
     assert "loudnorm=I=-16" in final_command[final_command.index("-filter_complex") + 1]
 
 
+def test_short_render_uses_portrait_9_16_output(tmp_path):
+    image = tmp_path / "scene.png"
+    image.write_bytes(b"image")
+    voice = tmp_path / "voice.wav"
+    voice.write_bytes(b"audio")
+    output = tmp_path / "short.mp4"
+    commands = []
+
+    def fake_runner(command, **kwargs):
+        commands.append(command)
+        if command[0] == "ffprobe":
+            return subprocess.CompletedProcess(command, 0, stdout="5\\n", stderr="")
+        target = Path(command[-1])
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"generated")
+        return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+    render.render_video({"narration": "नेपाली कथा।"}, [image], voice, output,
+                        runner=fake_runner, orientation="portrait")
+    scene_command = next(command for command in commands if "-loop" in command)
+    assert "1080x1920" in scene_command[scene_command.index("-vf") + 1]
+
+
 def test_preview_render_turns_stills_into_ken_burns_clips(tmp_path):
     photo = tmp_path / "scene.jpg"
     photo.write_bytes(b"photo")
@@ -187,6 +210,30 @@ def test_video_validation_requires_landscape_video_and_audio(tmp_path):
     metadata["streams"].pop()
     with pytest.raises(PipelineError, match="both video and audio"):
         render.validate_video(video, runner=fake_runner)
+
+
+def test_video_validation_accepts_portrait_short_video(tmp_path):
+    video = tmp_path / "short.mp4"
+    video.write_bytes(b"x" * 2048)
+    metadata = {
+        "streams": [
+            {"codec_type": "video", "codec_name": "h264", "width": 1080, "height": 1920,
+             "avg_frame_rate": "30/1", "duration": "90.0"},
+            {"codec_type": "audio", "codec_name": "aac", "sample_rate": "44100", "channels": 1,
+             "duration": "90.0"},
+        ],
+        "format": {"duration": "90.0", "size": str(video.stat().st_size)},
+    }
+
+    def fake_runner(command, **kwargs):
+        if command[0] == "ffmpeg" and "volumedetect" in command:
+            return subprocess.CompletedProcess(command, 0, stdout="", stderr="mean_volume: -20 dB\\nmax_volume: -2 dB")
+        if command[0] == "ffmpeg":
+            return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+        return subprocess.CompletedProcess(command, 0, stdout=json.dumps(metadata), stderr="")
+
+    assert render.validate_video(video, runner=fake_runner, max_duration=135,
+                                 min_duration=75, orientation="portrait")["duration"] == 90
 
 
 def test_video_validation_rejects_wrong_dimensions(tmp_path):
