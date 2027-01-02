@@ -89,8 +89,16 @@ class KaggleSmokeTest:
     def _run(self, args: list[str], timeout: int = 1800) -> str:
         env = os.environ.copy()
         require_kaggle_credentials(env)
-        env["KAGGLE_USERNAME"] = env["KAGGLE_USERNAME"].strip()
-        env["KAGGLE_KEY"] = env["KAGGLE_KEY"].strip()
+        api_token = env.get("KAGGLE_API_TOKEN", "").strip()
+        if api_token:
+            # Kaggle CLI v2 rejects KGAT_ tokens in KAGGLE_KEY. Use its
+            # dedicated variable and remove legacy credentials to avoid ambiguity.
+            env["KAGGLE_API_TOKEN"] = api_token
+            env.pop("KAGGLE_KEY", None)
+            env.pop("KAGGLE_USERNAME", None)
+        else:
+            env["KAGGLE_USERNAME"] = env["KAGGLE_USERNAME"].strip()
+            env["KAGGLE_KEY"] = env["KAGGLE_KEY"].strip()
         try:
             result = subprocess.run(
                 [self.cli, *args],
@@ -107,7 +115,7 @@ class KaggleSmokeTest:
                 "running the smoke test."
             ) from error
         output = result.stdout
-        for name in ("KAGGLE_KEY", "KAGGLE_USERNAME"):
+        for name in ("KAGGLE_API_TOKEN", "KAGGLE_KEY", "KAGGLE_USERNAME"):
             value = env.get(name, "")
             if value:
                 output = output.replace(value, "[REDACTED]")
