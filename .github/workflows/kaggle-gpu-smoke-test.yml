@@ -35,7 +35,7 @@ jobs:
       - name: Check Kaggle credentials
         env:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
-          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
         run: python scripts/kaggle_preflight.py
 
       - name: Install Kaggle CLI
@@ -44,7 +44,7 @@ jobs:
       - name: Verify free-GPU smoke test
         env:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
-          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
         run: python scripts/kaggle_gpu_smoke_test.py --output-dir artifacts/kaggle-gpu-smoke-test
 
       - name: Upload smoke-test report if produced
