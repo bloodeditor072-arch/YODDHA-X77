@@ -9,6 +9,10 @@ from yoddha.errors import PipelineError
 
 def missing_kaggle_credentials(environ: dict[str, str] | None = None) -> list[str]:
     values = os.environ if environ is None else environ
+    # Kaggle CLI v2 accepts either a modern KGAT_ API token or the legacy
+    # username/key pair. Do not require both authentication formats.
+    if values.get("KAGGLE_API_TOKEN", "").strip():
+        return []
     return [
         name for name in ("KAGGLE_USERNAME", "KAGGLE_KEY")
         if not values.get(name, "").strip()
@@ -20,9 +24,10 @@ def require_kaggle_credentials(environ: dict[str, str] | None = None) -> None:
     if missing:
         names = ", ".join(missing)
         raise PipelineError(
-            f"Kaggle GPU generation is not configured: missing {names}. "
-            "Set these locally or add them as GitHub Actions repository secrets; "
-            "never commit or print their values. See PRODUCTION_SETUP.md."
+            f"Kaggle GPU generation is not configured: missing {names} "
+            "or KAGGLE_API_TOKEN. Set credentials locally or as GitHub Actions "
+            "repository secrets; never commit or print their values. "
+            "See PRODUCTION_SETUP.md."
         )
 
 
