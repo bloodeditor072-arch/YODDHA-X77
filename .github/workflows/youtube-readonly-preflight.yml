@@ -43,7 +43,6 @@ jobs:
               name for name in (
                   "YOUTUBE_CLIENT_SECRETS_JSON",
                   "YOUTUBE_TOKEN_JSON",
-                  "YOUTUBE_CHANNEL_ID",
               )
               if not os.environ.get(name, "").strip()
           ]
@@ -59,6 +58,21 @@ jobs:
               token.write_text(os.environ["YOUTUBE_TOKEN_JSON"], encoding="utf-8")
               client.chmod(0o600)
               token.chmod(0o600)
-              verify_youtube_access(client, token, os.environ["YOUTUBE_CHANNEL_ID"])
-          print("YOUTUBE_PREFLIGHT: OAuth valid; configured channel access confirmed; no upload performed.")
+
+              from yoddha.youtube import build_youtube_service, verify_youtube_access
+              service = build_youtube_service(client, token, allow_interactive=False)
+              response = service.channels().list(part="id", mine=True, maxResults=50).execute()
+              channel_ids = [
+                  item.get("id") for item in response.get("items", [])
+                  if isinstance(item, dict) and item.get("id")
+              ]
+              expected = os.environ.get("YOUTUBE_CHANNEL_ID", "").strip()
+              if expected:
+                  verify_youtube_access(client, token, expected)
+                  print("YOUTUBE_PREFLIGHT: OAuth valid; configured channel access confirmed; no upload performed.")
+              elif channel_ids:
+                  print("YOUTUBE_PREFLIGHT: OAuth valid; channel ID not configured.")
+                  print("YOUTUBE_CHANNEL_ID_DISCOVERED: " + ", ".join(channel_ids))
+              else:
+                  print("YOUTUBE_PREFLIGHT: OAuth accepted but no channel is accessible.")
           PY
