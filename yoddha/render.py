@@ -117,7 +117,12 @@ def render_video(
     ffprobe: str = "ffprobe",
     runner: Runner = subprocess.run,
     require_video_only: bool = False,
+    orientation: str = "landscape",
 ) -> Path:
+    if orientation not in {"landscape", "portrait"}:
+        raise PipelineError("Video orientation must be landscape or portrait")
+    width, height = (1920, 1080) if orientation == "landscape" else (1080, 1920)
+    scale_width, scale_height = (2134, 1200) if orientation == "landscape" else (1200, 2134)
     if not image_paths or not voice_path.is_file():
         raise PipelineError("Rendering requires at least one scene image and a voice track")
 
@@ -190,11 +195,11 @@ def render_video(
         command += [
             "-frames:v", str(clip_frames),
             "-vf",
-            ("scale=2134:1200:force_original_aspect_ratio=increase,crop=2134:1200,"
-             "zoompan=z='min(zoom+0.0005,1.12)':x='iw/2-(iw/zoom/2)+sin(on/45)*18':"
-             "y='ih/2-(ih/zoom/2)+cos(on/60)*18':d=1:s=1920x1080:fps=30,format=yuv420p"
+            (f"scale={scale_width}:{scale_height}:force_original_aspect_ratio=increase,crop={scale_width}:{scale_height},"
+             f"zoompan=z='min(zoom+0.0005,1.12)':x='iw/2-(iw/zoom/2)+sin(on/45)*18':"
+             f"y='ih/2-(ih/zoom/2)+cos(on/60)*18':d=1:s={width}x{height}:fps=30,format=yuv420p"
              if not is_video else
-             "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=30,format=yuv420p"),
+             f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},fps=30,format=yuv420p"),
             "-an", "-c:v", "libx264", "-threads", "2",
             "-preset", "veryfast", "-crf", "25",
             str(clip),
@@ -290,7 +295,11 @@ def validate_video(
     max_duration: float = 900,
     ffmpeg: str = "ffmpeg",
     min_duration: float = 0,
+    orientation: str = "landscape",
 ) -> dict[str, Any]:
+    if orientation not in {"landscape", "portrait"}:
+        raise PipelineError("Video orientation must be landscape or portrait")
+    expected_dimensions = (1920, 1080) if orientation == "landscape" else (1080, 1920)
     if not video_path.is_file() or video_path.stat().st_size == 0:
         raise PipelineError(f"Rendered video is missing or empty: {video_path}")
     result = _run(
@@ -323,8 +332,10 @@ def validate_video(
     audio_stream = audio_streams[0]
     if video_stream.get("codec_name") != "h264" or audio_stream.get("codec_name") != "aac":
         raise PipelineError("Rendered video must use H.264 video and AAC audio")
-    if (video_stream.get("width"), video_stream.get("height")) != (1920, 1080):
-        raise PipelineError("Rendered video must be landscape 1920x1080")
+    if (video_stream.get("width"), video_stream.get("height")) != expected_dimensions:
+        raise PipelineError(
+            f"Rendered video must be {orientation} {expected_dimensions[0]}x{expected_dimensions[1]}"
+        )
     if not min_duration <= duration <= max_duration:
         raise PipelineError(
             f"Rendered duration {duration:.2f}s is outside the allowed range "

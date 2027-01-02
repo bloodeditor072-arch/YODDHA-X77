@@ -1636,11 +1636,13 @@ def run_pipeline(settings: Settings, publish=False):
         story, video_paths, voice_path, video_path,
         settings.ffmpeg, settings.ffprobe,
         require_video_only=True,
+        orientation="portrait" if short_mode else "landscape",
     )
     validation = validate_video(
         video_path, settings.ffprobe, ffmpeg=settings.ffmpeg,
         min_duration=75 if short_mode else 480,
         max_duration=135 if short_mode else 600,
+        orientation="portrait" if short_mode else "landscape",
     )
 
     result = {
