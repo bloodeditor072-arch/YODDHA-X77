@@ -155,8 +155,8 @@ def test_video_validation_requires_landscape_video_and_audio(tmp_path):
             {
                 "codec_type": "video",
                 "codec_name": "h264",
-                "width": 1080,
-                "height": 1920,
+                "width": 1920,
+                "height": 1080,
                 "avg_frame_rate": "30/1",
                 "duration": "30.0",
             },
@@ -218,7 +218,7 @@ def test_video_validation_rejects_wrong_dimensions(tmp_path):
         if command[0] == "ffmpeg":
             return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
         return subprocess.CompletedProcess(command, 0, stdout=json.dumps(metadata), stderr="")
-    with pytest.raises(PipelineError, match="portrait 1920x1080"):
+    with pytest.raises(PipelineError, match="landscape 1920x1080"):
         render.validate_video(video, runner=runner)
 
 
@@ -230,8 +230,8 @@ def test_video_validation_rejects_silent_audio(tmp_path):
             {
                 "codec_type": "video",
                 "codec_name": "h264",
-                "width": 1080,
-                "height": 1920,
+                "width": 1920,
+                "height": 1080,
                 "avg_frame_rate": "30/1",
                 "duration": "30.0",
             },
@@ -270,8 +270,8 @@ def test_video_validation_fails_on_decode_error(tmp_path):
             {
                 "codec_type": "video",
                 "codec_name": "h264",
-                "width": 1080,
-                "height": 1920,
+                "width": 1920,
+                "height": 1080,
                 "avg_frame_rate": "30/1",
                 "duration": "30.0",
             },
