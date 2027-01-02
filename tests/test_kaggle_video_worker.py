@@ -84,6 +84,12 @@ def test_full_generation_uses_multi_second_motion_clips():
     assert worker.FRAMES >= worker.FPS * 5
 
 
+def test_full_generation_uses_landscape_16_9_frames():
+    assert worker.WIDTH == 832
+    assert worker.HEIGHT == 480
+    assert worker.WIDTH > worker.HEIGHT
+
+
 def test_motion_validator_rejects_a_frozen_scene():
     np = pytest.importorskip("numpy")
     Image = pytest.importorskip("PIL.Image")
