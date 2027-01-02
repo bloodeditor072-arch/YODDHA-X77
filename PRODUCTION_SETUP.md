@@ -17,8 +17,8 @@ The existing daily schedule is preserved for a **credential-free preflight only*
 
 In **Settings → Secrets and variables → Actions → Repository secrets**:
 
-- `KAGGLE_USERNAME`: Kaggle account username.
-- `KAGGLE_KEY`: Kaggle API token.
+- Either modern `KAGGLE_API_TOKEN`, or the legacy pair `KAGGLE_USERNAME` and
+  `KAGGLE_KEY`.
 - `YOUTUBE_CLIENT_SECRETS_JSON`: OAuth desktop-client JSON.
 - `YOUTUBE_TOKEN_JSON`: authorized-user token JSON with YouTube upload scope.
 
@@ -31,14 +31,12 @@ Never commit or paste secret values into source files, notebooks, issues, logs o
 ### Configure Kaggle authentication securely
 
 1. Sign in to the Kaggle account that should run the configured kernel and access its input datasets.
-2. Open [Kaggle API settings](https://www.kaggle.com/settings/api), find **Legacy API Credentials**, and choose **Create Legacy API Key**. The downloaded `kaggle.json` contains the username and key expected by this project's `KAGGLE_USERNAME`/`KAGGLE_KEY` configuration.
-3. Do not commit, upload to this repository, or paste `kaggle.json` into chat. Add its `username` value as the `KAGGLE_USERNAME` repository secret and its `key` value as `KAGGLE_KEY` in GitHub Actions secrets.
-4. Use **Settings → Secrets and variables → Actions → New repository secret** for each value. The production preflight checks only whether both values are present and never prints them.
-5. If either value was exposed, revoke the Kaggle API token and create a replacement before adding the new value as a secret.
+2. For modern auth, open [Kaggle API settings](https://www.kaggle.com/settings/api), choose **Generate New Token** under **API**, and save the raw token as the `KAGGLE_API_TOKEN` repository secret. The workflows install Kaggle CLI `2.2.6`, which supports this token through that dedicated environment variable.
+3. Alternatively, under **Legacy API Credentials**, choose **Create Legacy API Key**. Keep the downloaded `kaggle.json` private and store its `username` and `key` fields as `KAGGLE_USERNAME` and `KAGGLE_KEY` repository secrets.
+4. Use **Settings → Secrets and variables → Actions → New repository secret**. If both formats are configured, `KAGGLE_API_TOKEN` takes precedence; the code removes legacy auth variables before invoking the CLI. Do not put a modern `KGAT_` token in `KAGGLE_KEY`; the CLI treats that name as a legacy API key and rejects it. Values are redacted from captured CLI output.
+5. If any value was exposed, revoke it and create a replacement before adding the new value as a secret.
 
-Kaggle also offers a newer `KAGGLE_API_TOKEN` authentication flow. This repository currently uses the legacy `KAGGLE_USERNAME` plus `KAGGLE_KEY` pair, so do not substitute the newer token for `KAGGLE_KEY` unless the repository authentication code is updated.
-
-The configured kernel and datasets are private Kaggle resources. The account represented by `KAGGLE_USERNAME`/`KAGGLE_KEY` must have permission to access `sandysharma1/yoddha-x77-animal-scene-generator`, `sandysharma1/yoddha-story`, and `sandysharma1/yoddha-worker`. Kaggle GPU eligibility and quota are controlled by Kaggle. If access requires payment or an upgrade, stop; this workflow does not authorize paid compute.
+The Kaggle account represented by either credential format must have permission to access `sandysharma1/yoddha-x77-animal-scene-generator`, `sandysharma1/yoddha-story`, and `sandysharma1/yoddha-worker`. Kaggle GPU eligibility and quota are controlled by Kaggle. If access requires payment or an upgrade, stop; this workflow does not authorize paid compute.
 Before any production dataset update or GPU submission, the local and Actions preflights also enforce the configured kernel ID, NVIDIA T4 machine shape, notebook entry point, and the two expected datasets. An alternate GPU shape is rejected rather than silently used.
 
 ## Kaggle resources

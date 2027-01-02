@@ -2,12 +2,12 @@
 from __future__ import annotations
 import hashlib, json, os, re, shutil, subprocess, time
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 from yoddha.errors import PipelineError
 
 
-def missing_kaggle_credentials(environ: dict[str, str] | None = None) -> list[str]:
+def missing_kaggle_credentials(environ: Mapping[str, str] | None = None) -> list[str]:
     values = os.environ if environ is None else environ
     # Kaggle CLI v2 accepts either a modern KGAT_ API token or the legacy
     # username/key pair. Do not require both authentication formats.
@@ -19,7 +19,7 @@ def missing_kaggle_credentials(environ: dict[str, str] | None = None) -> list[st
     ]
 
 
-def require_kaggle_credentials(environ: dict[str, str] | None = None) -> None:
+def require_kaggle_credentials(environ: Mapping[str, str] | None = None) -> None:
     missing = missing_kaggle_credentials(environ)
     if missing:
         names = ", ".join(missing)
@@ -29,6 +29,37 @@ def require_kaggle_credentials(environ: dict[str, str] | None = None) -> None:
             "repository secrets; never commit or print their values. "
             "See PRODUCTION_SETUP.md."
         )
+
+
+def kaggle_cli_environment(
+    environ: Mapping[str, str] | None = None,
+) -> dict[str, str]:
+    """Select one supported Kaggle auth format and remove conflicting values."""
+    values = dict(os.environ if environ is None else environ)
+    require_kaggle_credentials(values)
+    api_token = values.get("KAGGLE_API_TOKEN", "").strip()
+    if api_token:
+        values["KAGGLE_API_TOKEN"] = api_token
+        values.pop("KAGGLE_USERNAME", None)
+        values.pop("KAGGLE_KEY", None)
+    else:
+        values["KAGGLE_USERNAME"] = values["KAGGLE_USERNAME"].strip()
+        values["KAGGLE_KEY"] = values["KAGGLE_KEY"].strip()
+    return values
+
+
+def redact_kaggle_output(
+    output: str, environ: Mapping[str, str] | None = None
+) -> str:
+    values = os.environ if environ is None else environ
+    for name in ("KAGGLE_API_TOKEN", "KAGGLE_KEY", "KAGGLE_USERNAME"):
+        secret = values.get(name, "")
+        trimmed_secret = secret.strip()
+        if trimmed_secret:
+            output = output.replace(secret, "[REDACTED]")
+            if trimmed_secret != secret:
+                output = output.replace(trimmed_secret, "[REDACTED]")
+    return output
 
 
 def validate_free_kaggle_kernel_config(
@@ -94,20 +125,14 @@ class KaggleWanVideoProvider:
         )
 
     def _run(self, args: list[str], *, timeout: int = 1800) -> str:
-        env = os.environ.copy()
-        require_kaggle_credentials(env)
-        env["KAGGLE_USERNAME"] = env["KAGGLE_USERNAME"].strip()
-        env["KAGGLE_KEY"] = env["KAGGLE_KEY"].strip()
+        original_env = os.environ.copy()
+        env = kaggle_cli_environment(original_env)
         result = subprocess.run([self.cli, *args], cwd=self.root, env=env, text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
+        output = redact_kaggle_output(result.stdout, original_env)
         if result.returncode:
-            output = result.stdout
-            for name in ("KAGGLE_KEY", "KAGGLE_USERNAME"):
-                secret = env.get(name, "")
-                if secret:
-                    output = output.replace(secret, "[REDACTED]")
             raise RuntimeError(f"Kaggle command failed ({' '.join(args)}):\n{output[-12000:]}")
-        return result.stdout
+        return output
 
     def _run_readonly_with_retry(
         self, args: list[str], *, timeout: int = 1800, attempts: int = 3
@@ -130,8 +155,9 @@ class KaggleWanVideoProvider:
                 )):
                     raise RuntimeError(
                         "Kaggle rejected the API credentials or denied resource "
-                        "access. Verify KAGGLE_USERNAME, KAGGLE_KEY, and access to "
-                        "the configured private Kaggle resources."
+                        "access. Verify KAGGLE_API_TOKEN or the legacy "
+                        "KAGGLE_USERNAME/KAGGLE_KEY pair, and access to the "
+                        "configured private Kaggle resources."
                     ) from error
                 if attempt == attempts:
                     raise

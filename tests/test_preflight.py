@@ -10,11 +10,13 @@ def test_kaggle_preflight_requires_credentials_without_exposing_values(
 ):
     monkeypatch.delenv("KAGGLE_USERNAME", raising=False)
     monkeypatch.delenv("KAGGLE_KEY", raising=False)
+    monkeypatch.delenv("KAGGLE_API_TOKEN", raising=False)
 
     assert kaggle_preflight.main() == 1
 
     error = capsys.readouterr().err
     assert "KAGGLE_USERNAME, KAGGLE_KEY" in error
+    assert "KAGGLE_API_TOKEN" in error
     assert "private" not in error
 
 
@@ -30,6 +32,20 @@ def test_kaggle_preflight_does_not_claim_remote_auth_or_video_success(
     assert "Account authentication" in output
     assert "video generation were not tested" in output
     assert "test-key" not in output
+
+
+def test_kaggle_preflight_accepts_modern_token_without_legacy_credentials(
+    monkeypatch, capsys
+):
+    monkeypatch.delenv("KAGGLE_USERNAME", raising=False)
+    monkeypatch.delenv("KAGGLE_KEY", raising=False)
+    monkeypatch.setenv("KAGGLE_API_TOKEN", "test-kaggle-api-token")
+
+    assert kaggle_preflight.main() == 0
+
+    output = capsys.readouterr().out
+    assert "credential values are present" in output
+    assert "test-kaggle-api-token" not in output
 
 
 def test_lightning_preflight_reports_missing_api_key_without_printing_values(

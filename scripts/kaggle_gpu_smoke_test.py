@@ -15,7 +15,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from yoddha.errors import PipelineError
-from yoddha.kaggle_video import require_kaggle_credentials
+from yoddha.kaggle_video import (
+    kaggle_cli_environment,
+    redact_kaggle_output,
+    require_kaggle_credentials,
+)
 
 
 KERNEL_ID = "sandysharma1/yoddha-x77-gpu-smoke-test"
@@ -87,18 +91,8 @@ class KaggleSmokeTest:
         self.cli = cli
 
     def _run(self, args: list[str], timeout: int = 1800) -> str:
-        env = os.environ.copy()
-        require_kaggle_credentials(env)
-        api_token = env.get("KAGGLE_API_TOKEN", "").strip()
-        if api_token:
-            # Kaggle CLI v2 rejects KGAT_ tokens in KAGGLE_KEY. Use its
-            # dedicated variable and remove legacy credentials to avoid ambiguity.
-            env["KAGGLE_API_TOKEN"] = api_token
-            env.pop("KAGGLE_KEY", None)
-            env.pop("KAGGLE_USERNAME", None)
-        else:
-            env["KAGGLE_USERNAME"] = env["KAGGLE_USERNAME"].strip()
-            env["KAGGLE_KEY"] = env["KAGGLE_KEY"].strip()
+        original_env = os.environ.copy()
+        env = kaggle_cli_environment(original_env)
         try:
             result = subprocess.run(
                 [self.cli, *args],
@@ -114,11 +108,7 @@ class KaggleSmokeTest:
                 "Kaggle CLI is unavailable; install the kaggle package before "
                 "running the smoke test."
             ) from error
-        output = result.stdout
-        for name in ("KAGGLE_API_TOKEN", "KAGGLE_KEY", "KAGGLE_USERNAME"):
-            value = env.get(name, "")
-            if value:
-                output = output.replace(value, "[REDACTED]")
+        output = redact_kaggle_output(result.stdout, original_env)
         if result.returncode:
             raise RuntimeError(
                 f"Kaggle command failed ({' '.join(args)}):\n{output[-8000:]}"

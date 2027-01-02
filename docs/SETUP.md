@@ -25,8 +25,7 @@ The existing schedule runs preflight only; it never starts GPU production or pub
 Manual dispatch defaults to no production and no publishing. It requires `free_only=true` to use Kaggle GPU and `publish=true` to authorize public publishing for that manual run. `video_mode` defaults to `short`; select `long` only after the short path passes.
 
 Required repository secrets:
-- `KAGGLE_USERNAME`
-- `KAGGLE_KEY`
+- Either `KAGGLE_API_TOKEN` or both `KAGGLE_USERNAME` and `KAGGLE_KEY`
 - `YOUTUBE_CLIENT_SECRETS_JSON`
 - `YOUTUBE_TOKEN_JSON`
 
@@ -35,7 +34,7 @@ the publish preflight fails before GPU work if the OAuth account does not match.
 
 Never commit or paste secret values into source files, logs, issues or chat. Do not approve paid GPU or paid API usage without separate user approval.
 
-To configure Kaggle safely, use [Kaggle API settings](https://www.kaggle.com/settings/api) → **Legacy API Credentials** → **Create Legacy API Key**. Copy only the downloaded `kaggle.json` `username` and `key` values into GitHub Actions repository secrets named `KAGGLE_USERNAME` and `KAGGLE_KEY`; do not commit or share the file. This repository does not currently accept Kaggle's newer `KAGGLE_API_TOKEN` value. The Kaggle account must have access to the configured private kernel and both input datasets. Before story generation, the workflow checks the secrets and enforces the expected NVIDIA T4 kernel configuration; the pipeline repeats those checks before production output.
+For modern Kaggle auth, create an API token in [Kaggle API settings](https://www.kaggle.com/settings/api) and store it as the `KAGGLE_API_TOKEN` secret. Alternatively, store the `username` and `key` from a legacy `kaggle.json` as `KAGGLE_USERNAME` and `KAGGLE_KEY`. Kaggle CLI 2.2.6 is pinned in both workflows; when both formats are configured, the modern token is selected and legacy credentials are removed from the child process environment. Never commit or share `kaggle.json` or token values. The Kaggle account must have access to the configured private kernel and both input datasets. Before story generation, the workflow checks credentials and enforces the expected NVIDIA T4 kernel configuration; the pipeline repeats those checks before production output.
 
 The separate Lightning AI check requires the `LIGHTNING_API_KEY` repository secret and repository variables `LIGHTNING_ORG` (exact organization slug, optional only for personal Teamspaces), `LIGHTNING_TEAMSPACE`, and `LIGHTNING_STUDIO` (exact accessible names). The check is read-only and does not start compute. The last recorded run found no Teamspaces visible to the configured API-key identity; verify account membership/access and set the exact names before expecting it to pass. See [PRODUCTION_SETUP.md](../PRODUCTION_SETUP.md) and [LIGHTNING_MIGRATION.md](../LIGHTNING_MIGRATION.md) for the complete setup and migration gates.
 
