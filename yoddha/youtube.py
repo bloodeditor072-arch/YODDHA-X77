@@ -32,8 +32,14 @@ def _write_private_token(token_path: Path, token_json: str) -> None:
         raise PipelineError(f"Unable to securely persist YouTube OAuth token: {error}") from error
 
 
-def build_youtube_service(client_secrets: Path, token_path: Path):
+def build_youtube_service(
+    client_secrets: Path,
+    token_path: Path,
+    *,
+    allow_interactive: bool | None = None,
+):
     try:
+        from google.auth.exceptions import GoogleAuthError
         from google.auth.transport.requests import Request
         from google.oauth2.credentials import Credentials
         from google_auth_oauthlib.flow import InstalledAppFlow
@@ -41,21 +47,73 @@ def build_youtube_service(client_secrets: Path, token_path: Path):
     except ImportError as error:
         raise PipelineError("Install the Google API dependencies to upload to YouTube") from error
 
+    if allow_interactive is None:
+        allow_interactive = os.getenv("GITHUB_ACTIONS", "").lower() != "true"
+
     credentials = None
-    if token_path.exists():
-        credentials = Credentials.from_authorized_user_file(str(token_path), YOUTUBE_SCOPE)
+    if token_path.is_file():
+        try:
+            credentials = Credentials.from_authorized_user_file(str(token_path), YOUTUBE_SCOPE)
+        except (OSError, ValueError) as error:
+            raise PipelineError("YouTube OAuth token file is invalid") from error
     if credentials and credentials.expired and credentials.refresh_token:
-        credentials.refresh(Request())
+        try:
+            credentials.refresh(Request())
+        except (GoogleAuthError, OSError) as error:
+            raise PipelineError(
+                "YouTube OAuth token could not be refreshed. Reauthorize the account "
+                "and replace YOUTUBE_TOKEN_JSON before publishing."
+            ) from error
     if not credentials or not credentials.valid:
         if not client_secrets.is_file():
             raise PipelineError(
                 f"YouTube OAuth client file is missing: {client_secrets}. "
                 "Provide valid OAuth credentials before enabling publishing."
             )
+        if not allow_interactive:
+            raise PipelineError(
+                "YouTube OAuth is not authorized for non-interactive publishing. "
+                "Provide a valid authorized-user token with a refresh token; "
+                "interactive OAuth is disabled in CI."
+            )
         flow = InstalledAppFlow.from_client_secrets_file(str(client_secrets), YOUTUBE_SCOPE)
         credentials = flow.run_local_server(port=0)
     _write_private_token(token_path, credentials.to_json())
     return build("youtube", "v3", credentials=credentials, cache_discovery=False)
+
+
+def verify_youtube_access(
+    client_secrets: Path, token_path: Path, expected_channel_id: str
+) -> None:
+    """Verify read-only channel access before spending GPU time on a publish run."""
+    if not token_path.is_file():
+        raise PipelineError(
+            f"YouTube authorized-user token is missing: {token_path}. "
+            "Provide YOUTUBE_TOKEN_JSON before starting a publish run."
+        )
+    if not expected_channel_id.strip():
+        raise PipelineError(
+            "YOUTUBE_CHANNEL_ID is not configured; refusing to start a publish run."
+        )
+    service = build_youtube_service(
+        client_secrets, token_path, allow_interactive=False
+    )
+    response = _request_with_retries(
+        service.channels().list(part="id", mine=True, maxResults=50)
+    )
+    items = response.get("items")
+    if not isinstance(items, list) or not items:
+        raise PipelineError(
+            "YouTube OAuth was accepted but no channel is accessible to this account."
+        )
+    if not any(
+        isinstance(item, dict) and item.get("id") == expected_channel_id
+        for item in items
+    ):
+        raise PipelineError(
+            "YouTube OAuth does not resolve to the configured YOUTUBE_CHANNEL_ID. "
+            "No story generation or upload was started."
+        )
 
 
 def _request_with_retries(request: Any, attempts: int = 3) -> Any:
@@ -168,6 +226,7 @@ def upload_video(
         ):
             return {
                 "video_id": video_id,
+                "url": f"https://www.youtube.com/watch?v={video_id}",
                 "status": "uploaded",
                 "privacy_status": actual_privacy,
                 "upload_status": upload_status,

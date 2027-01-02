@@ -2,7 +2,7 @@
 name: Nepali story video production
 
 on:
-  # 08:00 Nepal time / 11:15 Japan time (02:15 UTC).
+  # Keep the existing schedule as a credential-free preflight only.
   schedule:
     - cron: "15 2 * * *"
   workflow_dispatch:
@@ -17,9 +17,17 @@ on:
         required: true
         type: boolean
         default: false
+      video_mode:
+        description: "Short is the default; select long only after the short path is verified"
+        required: true
+        type: choice
+        options:
+          - short
+          - long
+        default: short
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: yoddha-production
@@ -65,17 +73,18 @@ jobs:
 
   produce:
     needs: preflight
-    # Scheduled production uses only the free offline story route and Kaggle free GPU.
-    # Manual production still requires the explicit free_only approval.
-    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.free_only == true)
+    # GPU production requires an explicit manual free_only opt-in.
+    if: github.event_name == 'workflow_dispatch' && inputs.free_only == true
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 180
 
     env:
-      YODDHA_SHORT_MODE: "true"
+      YODDHA_SHORT_MODE: ${{ inputs.video_mode == 'short' }}
       YODDHA_KAGGLE_TIMEOUT_SECONDS: "9000"
-      # The user has explicitly requested daily public YouTube publishing; manual runs still require opt-in.
-      PUBLISH: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish)) }}
+      # Public publishing requires its own explicit manual opt-in.
+      PUBLISH: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish == true }}
       STORY_PROVIDER: offline
 
     steps:
@@ -89,6 +98,12 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+
+      - name: Check Kaggle credentials before production setup
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+        run: python scripts/kaggle_preflight.py
 
       - name: Install media tools and fonts
         run: |
@@ -109,23 +124,6 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[test]"
           python -m pip install kaggle six
-
-      - name: Validate real video generation credentials
-        env:
-          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
-          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
-          STORY_PROVIDER: offline
-        run: |
-          set -euo pipefail
-          missing=()
-          [[ "$STORY_PROVIDER" == "offline" ]] || { echo "Only offline story generation is permitted." >&2; exit 1; }
-          [[ -n "$KAGGLE_USERNAME" ]] || missing+=("KAGGLE_USERNAME")
-          [[ -n "$KAGGLE_KEY" ]] || missing+=("KAGGLE_KEY")
-          if (( ${#missing[@]} )); then
-            printf 'Missing required GitHub Actions secrets: %s\\n' "${missing[*]}" >&2
-            exit 1
-          fi
-          echo "Required credentials for the selected story provider are present."
 
       - name: Run test suite
         run: python -m pytest
@@ -161,6 +159,7 @@ jobs:
         env:
           YOUTUBE_CLIENT_SECRETS: .credentials/youtube-client-secrets.json
           YOUTUBE_TOKEN: .credentials/youtube-token.json
+          YOUTUBE_CHANNEL_ID: ${{ vars.YOUTUBE_CHANNEL_ID }}
           YOUTUBE_PRIVACY_STATUS: public
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
           KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}

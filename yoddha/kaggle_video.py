@@ -4,6 +4,72 @@ import hashlib, json, os, re, shutil, subprocess, time
 from pathlib import Path
 from typing import Any
 
+from yoddha.errors import PipelineError
+
+
+def missing_kaggle_credentials(environ: dict[str, str] | None = None) -> list[str]:
+    values = os.environ if environ is None else environ
+    return [
+        name for name in ("KAGGLE_USERNAME", "KAGGLE_KEY")
+        if not values.get(name, "").strip()
+    ]
+
+
+def require_kaggle_credentials(environ: dict[str, str] | None = None) -> None:
+    missing = missing_kaggle_credentials(environ)
+    if missing:
+        names = ", ".join(missing)
+        raise PipelineError(
+            f"Kaggle GPU generation is not configured: missing {names}. "
+            "Set these locally or add them as GitHub Actions repository secrets; "
+            "never commit or print their values. See PRODUCTION_SETUP.md."
+        )
+
+
+def validate_free_kaggle_kernel_config(
+    project_root: Path,
+    kernel_id: str,
+    story_dataset_id: str,
+    worker_dataset_id: str,
+) -> None:
+    kernel_dir = project_root / "kaggle/yoddha-animal-scenes"
+    metadata_path = kernel_dir / "kernel-metadata.json"
+    try:
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise PipelineError(
+            f"Unable to read Kaggle kernel configuration: {metadata_path}"
+        ) from error
+    if not isinstance(metadata, dict):
+        raise PipelineError("Kaggle kernel metadata must be a JSON object")
+    if metadata.get("id") != kernel_id:
+        raise PipelineError(
+            f"Kaggle kernel metadata ID does not match configured kernel {kernel_id}"
+        )
+    if str(metadata.get("enable_gpu", "")).lower() != "true":
+        raise PipelineError("Kaggle production kernel must explicitly enable its GPU.")
+    if metadata.get("machine_shape") != "NvidiaTeslaT4":
+        raise PipelineError(
+            "Kaggle production kernel must use the configured NvidiaTeslaT4 only. "
+            "Refusing alternate or potentially paid GPU machine shapes."
+        )
+    if metadata.get("kernel_type") != "notebook":
+        raise PipelineError("Kaggle production kernel must remain a notebook.")
+    code_file = metadata.get("code_file")
+    if not isinstance(code_file, str) or not (kernel_dir / code_file).is_file():
+        raise PipelineError("Kaggle production notebook file is missing.")
+    expected_datasets = {story_dataset_id, worker_dataset_id}
+    actual_sources = metadata.get("dataset_sources")
+    if (
+        not isinstance(actual_sources, list)
+        or len(actual_sources) != len(expected_datasets)
+        or set(actual_sources) != expected_datasets
+    ):
+        raise PipelineError(
+            "Kaggle production kernel must use only the configured story and worker datasets."
+        )
+
+
 class KaggleWanVideoProvider:
     def __init__(self, project_root: Path | None = None, timeout_seconds: int | None = None):
         self.root = (project_root or Path.cwd()).resolve()
@@ -11,16 +77,31 @@ class KaggleWanVideoProvider:
         self.timeout_seconds = timeout_seconds if timeout_seconds is not None else int(configured_timeout)
         self.kernel_id = os.environ.get("YODDHA_KAGGLE_KERNEL", "sandysharma1/yoddha-x77-animal-scene-generator")
         self.dataset_id = os.environ.get("YODDHA_KAGGLE_DATASET", "sandysharma1/yoddha-story")
+        self.worker_dataset_id = os.environ.get("YODDHA_KAGGLE_WORKER_DATASET", "sandysharma1/yoddha-worker")
         self.cli = os.environ.get("KAGGLE_CLI", "kaggle")
+
+    def validate_free_gpu_configuration(self) -> None:
+        validate_free_kaggle_kernel_config(
+            self.root,
+            self.kernel_id,
+            self.dataset_id,
+            self.worker_dataset_id,
+        )
 
     def _run(self, args: list[str], *, timeout: int = 1800) -> str:
         env = os.environ.copy()
-        if not env.get("KAGGLE_USERNAME") or not env.get("KAGGLE_KEY"):
-            raise RuntimeError("KAGGLE_USERNAME and KAGGLE_KEY are required for Kaggle GPU generation")
+        require_kaggle_credentials(env)
+        env["KAGGLE_USERNAME"] = env["KAGGLE_USERNAME"].strip()
+        env["KAGGLE_KEY"] = env["KAGGLE_KEY"].strip()
         result = subprocess.run([self.cli, *args], cwd=self.root, env=env, text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
         if result.returncode:
-            raise RuntimeError(f"Kaggle command failed ({' '.join(args)}):\n{result.stdout[-12000:]}")
+            output = result.stdout
+            for name in ("KAGGLE_KEY", "KAGGLE_USERNAME"):
+                secret = env.get(name, "")
+                if secret:
+                    output = output.replace(secret, "[REDACTED]")
+            raise RuntimeError(f"Kaggle command failed ({' '.join(args)}):\n{output[-12000:]}")
         return result.stdout
 
     def _run_readonly_with_retry(
@@ -36,7 +117,26 @@ class KaggleWanVideoProvider:
         for attempt in range(1, attempts + 1):
             try:
                 return self._run(args, timeout=timeout)
-            except (RuntimeError, subprocess.TimeoutExpired):
+            except RuntimeError as error:
+                message = str(error).lower()
+                if any(marker in message for marker in (
+                    "401", "403", "unauthorized", "forbidden",
+                    "authentication", "credential",
+                )):
+                    raise RuntimeError(
+                        "Kaggle rejected the API credentials or denied resource "
+                        "access. Verify KAGGLE_USERNAME, KAGGLE_KEY, and access to "
+                        "the configured private Kaggle resources."
+                    ) from error
+                if attempt == attempts:
+                    raise
+                delay = min(10 * (2 ** (attempt - 1)), 60)
+                print(
+                    f"KAGGLE READ RETRY: {' '.join(args[:2])} "
+                    f"in {delay}s (attempt {attempt + 1}/{attempts})"
+                )
+                time.sleep(delay)
+            except subprocess.TimeoutExpired:
                 if attempt == attempts:
                     raise
                 delay = min(10 * (2 ** (attempt - 1)), 60)
@@ -48,19 +148,14 @@ class KaggleWanVideoProvider:
         raise RuntimeError("Kaggle read retry loop ended unexpectedly")
 
     def generate(self, story: dict[str, Any], directory: Path) -> list[Path]:
+        require_kaggle_credentials()
+        self.validate_free_gpu_configuration()
         scenes = story.get("scenes")
         if not isinstance(scenes, list) or not scenes:
             raise RuntimeError("Kaggle Wan worker requires a non-empty scenes list")
         identity = story.get("character")
         if not isinstance(identity, dict):
             raise RuntimeError("Kaggle Wan worker requires registered character identity")
-        directory.mkdir(parents=True, exist_ok=True)
-        dataset_dir = directory / ".kaggle-story-dataset"
-        dataset_dir.mkdir(exist_ok=True)
-        metadata_src = self.root / "kaggle-dataset-upload/yoddha-story/dataset-metadata.json"
-        shutil.copy2(metadata_src, dataset_dir / "dataset-metadata.json")
-        (dataset_dir / "story.json").write_text(json.dumps(story, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        self._run(["datasets", "version", "-p", str(dataset_dir), "-m", f"YODDHA story {story.get('id','daily')}", "--dir-mode", "zip"], timeout=1800)
 
         # A previous GitHub run may have left this same Kaggle kernel executing.
         # Pushing it again while RUNNING can consume another batch GPU slot and
@@ -71,13 +166,21 @@ class KaggleWanVideoProvider:
                 existing_status = self._run_readonly_with_retry(
                     ["kernels", "status", self.kernel_id], timeout=120
                 )
-            except (RuntimeError, subprocess.TimeoutExpired):
-                # A kernel with no prior execution may have no status yet.
-                existing_status = ""
+            except (RuntimeError, subprocess.TimeoutExpired) as error:
+                raise RuntimeError(
+                    "Kaggle read-only kernel status check failed; refusing to "
+                    "upload datasets or start GPU work until authentication and "
+                    f"kernel access are verified: {error}"
+                ) from error
             status_matches = re.findall(
                 r"\b(RUNNING|QUEUED|COMPLETE|ERROR|CANCELLED|CANCELED|FAILED)\b",
                 existing_status.upper(),
             )
+            if not status_matches:
+                raise RuntimeError(
+                    "Kaggle returned an unrecognized kernel status; refusing to "
+                    f"start GPU work: {existing_status[-2000:]}"
+                )
             existing_terminal = status_matches[-1] if status_matches else ""
             if existing_terminal not in {"RUNNING", "QUEUED"}:
                 break
@@ -92,6 +195,14 @@ class KaggleWanVideoProvider:
                 "waiting before submitting a new GPU run."
             )
             time.sleep(60)
+
+        directory.mkdir(parents=True, exist_ok=True)
+        dataset_dir = directory / ".kaggle-story-dataset"
+        dataset_dir.mkdir(exist_ok=True)
+        metadata_src = self.root / "kaggle-dataset-upload/yoddha-story/dataset-metadata.json"
+        shutil.copy2(metadata_src, dataset_dir / "dataset-metadata.json")
+        (dataset_dir / "story.json").write_text(json.dumps(story, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        self._run(["datasets", "version", "-p", str(dataset_dir), "-m", f"YODDHA story {story.get('id','daily')}", "--dir-mode", "zip"], timeout=1800)
 
         # The notebook imports worker.py from a separate Kaggle dataset. Version
         # that dataset from the exact repository worker before pushing the kernel;

@@ -2,11 +2,6 @@ name: Lightning AI read-only preflight
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'scripts/lightning_preflight.py'
-      - '.github/workflows/lightning-preflight.yml'
 
 permissions:
   contents: read
@@ -17,9 +12,9 @@ jobs:
     timeout-minutes: 10
     env:
       LIGHTNING_API_KEY: ${{ secrets.LIGHTNING_API_KEY }}
-      LIGHTNING_ORG: 'bloodeditor072-org'
-      LIGHTNING_TEAMSPACE: 'Yoddha X77'
-      LIGHTNING_STUDIO: 'Yoddha X77'
+      LIGHTNING_ORG: ${{ vars.LIGHTNING_ORG }}
+      LIGHTNING_TEAMSPACE: ${{ vars.LIGHTNING_TEAMSPACE }}
+      LIGHTNING_STUDIO: ${{ vars.LIGHTNING_STUDIO }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

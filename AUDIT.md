@@ -1,5 +1,13 @@
 # YODDHA X77 implementation checklist
 
+> **Current status (2027-01-02):** This file preserves the initial implementation
+> history; older test counts and operator checkboxes below are historical. The
+> scheduled Actions run is preflight-only. GPU production requires manual
+> `free_only=true`, and publishing separately requires manual `publish=true`.
+> The latest observed production run stopped because `KAGGLE_KEY` was missing.
+> Lightning authentication resolved the configured organization, but no
+> Teamspace was visible. No GPU video or YouTube upload is verified.
+
 The initial repository contained only `README.md`; no application, workflow,
 tests, or configuration existed. This checklist describes the state added on
 the production-pipeline branch.
@@ -25,22 +33,22 @@ exist. It does not imply live API verification or successful account publishing.
 - [x] UTF-8 Devanagari-aware tokenization and timed Nepali SRT subtitle generation.
 - [x] Portrait FFmpeg rendering, generated background music and transition effects, and ffprobe output validation.
 - [x] YouTube resumable file upload, bounded retries, duplicate-state checks, and privacy-status readback.
-- [x] TikTok chunked file upload, persistent publish IDs, duplicate-state checks, and publish-status polling.
-- [x] Daily scheduled Actions workflow; manual runs default to a synthetic, no-publish dry run.
+- [x] Legacy TikTok upload code remains in the repository; TikTok is out of scope and is not part of the production workflow.
+- [x] Scheduled Actions preflight and manually gated production workflow; scheduled jobs do not allocate GPU or publish.
 - [x] CLI defaults to a synthetic dry run; live generation/publishing requires explicit flags.
 - [x] Durable `yoddha-state` branch persistence, including state commits after failed production jobs.
 - [x] `.gitignore` coverage for credentials, caches, generated media, and temporary outputs.
 - [x] Tests for core behavior, provider failures, upload handling, rendering checks, and workflow safety.
-- [x] Test suite result: 54 passed; a synthetic FFmpeg dry run produced a validated 1080x1920 MP4 with video/audio streams.
+- [x] Historical initial result: 54 tests passed; a synthetic FFmpeg dry run produced a 1080x1920 preview with video/audio streams. This is not AI video generation.
 
 ## Requires operator configuration
 
 - [ ] Configure the repository secrets and variables listed in `docs/SETUP.md`.
-- [ ] Merge this working branch to the default branch only after approval; scheduled Actions do not run from this branch.
-- [ ] Keep `ENABLE_REAL_PUBLISHING` unset/false until credentials, permissions, and dry-run output have been reviewed and live publishing is explicitly approved.
-- [ ] Obtain/approve the required YouTube and TikTok API access and authorize the target accounts.
-- [ ] Confirm channel/account privacy settings, publishing eligibility, and generated content before public rollout.
-- [ ] Renew the TikTok access-token secret before expiry; automatic refresh/rotation is not implemented.
+- [ ] Configure Kaggle repository secrets `KAGGLE_USERNAME` and `KAGGLE_KEY`; the last observed production run reported only `KAGGLE_KEY` missing.
+- [ ] Configure Lightning secret `LIGHTNING_API_KEY` and repository variables `LIGHTNING_ORG`, `LIGHTNING_TEAMSPACE`, and `LIGHTNING_STUDIO` with exact account-visible resources.
+- [ ] Verify a free Kaggle T4 smoke report, then explicitly authorize a non-publishing real short production run.
+- [ ] Verify YouTube OAuth and the intended channel, then separately authorize a real upload only after production validation.
+- [ ] Do not enable paid GPU or paid APIs without separate explicit approval.
 
 ## Not claimed as complete
 

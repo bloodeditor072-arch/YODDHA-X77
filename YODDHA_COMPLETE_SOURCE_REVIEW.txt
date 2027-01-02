@@ -1,3 +1,7 @@
+ARCHIVED SNAPSHOT — NOT THE CURRENT IMPLEMENTATION
+This source-review dump is retained as historical project evidence. It predates
+later pipeline and workflow changes; use repository source files, current tests,
+and PRODUCTION_SETUP.md for the present behavior and verification status.
 
 
 ========== pyproject.toml ==========

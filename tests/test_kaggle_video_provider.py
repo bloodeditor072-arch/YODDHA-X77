@@ -4,7 +4,153 @@ import subprocess
 import pytest
 from pathlib import Path
 
-from yoddha.kaggle_video import KaggleWanVideoProvider
+from yoddha.errors import PipelineError
+from yoddha.kaggle_video import (
+    KaggleWanVideoProvider,
+    missing_kaggle_credentials,
+    require_kaggle_credentials,
+)
+
+
+def _write_kernel_metadata(root, machine_shape="NvidiaTeslaT4"):
+    kernel_dir = root / "kaggle/yoddha-animal-scenes"
+    kernel_dir.mkdir(parents=True, exist_ok=True)
+    (kernel_dir / "yoddha-animal-scenes.ipynb").write_text("{}", encoding="utf-8")
+    (kernel_dir / "kernel-metadata.json").write_text(
+        json.dumps({
+            "id": "sandysharma1/yoddha-x77-animal-scene-generator",
+            "title": "Yoddha X77 Animal Scene Generator",
+            "code_file": "yoddha-animal-scenes.ipynb",
+            "kernel_type": "notebook",
+            "enable_gpu": True,
+            "machine_shape": machine_shape,
+            "dataset_sources": [
+                "sandysharma1/yoddha-story",
+                "sandysharma1/yoddha-worker",
+            ],
+        }),
+        encoding="utf-8",
+    )
+
+
+def test_kaggle_preflight_reports_missing_names_without_values():
+    assert missing_kaggle_credentials({
+        "KAGGLE_USERNAME": "private-user",
+        "KAGGLE_KEY": "",
+    }) == ["KAGGLE_KEY"]
+    with pytest.raises(PipelineError, match="KAGGLE_USERNAME") as error:
+        require_kaggle_credentials({
+            "KAGGLE_USERNAME": "",
+            "KAGGLE_KEY": "private-token",
+        })
+    assert "private-token" not in str(error.value)
+
+
+def test_free_kaggle_preflight_rejects_non_t4_machine_shapes(tmp_path):
+    _write_kernel_metadata(tmp_path, machine_shape="NvidiaA100")
+    provider = KaggleWanVideoProvider(project_root=tmp_path)
+
+    with pytest.raises(PipelineError, match="NvidiaTeslaT4 only"):
+        provider.validate_free_gpu_configuration()
+
+
+def test_provider_rejects_missing_credentials_before_creating_output(monkeypatch, tmp_path):
+    monkeypatch.delenv("KAGGLE_USERNAME", raising=False)
+    monkeypatch.delenv("KAGGLE_KEY", raising=False)
+    output = tmp_path / "not-created"
+    provider = KaggleWanVideoProvider(project_root=tmp_path)
+
+    with pytest.raises(PipelineError, match="KAGGLE_USERNAME, KAGGLE_KEY"):
+        provider.generate(
+            {"scenes": [{"description": "A character walks"}], "character": {}},
+            output,
+        )
+
+    assert not output.exists()
+
+
+def test_provider_stops_before_mutations_when_readonly_auth_check_fails(
+    monkeypatch, tmp_path
+):
+    _write_kernel_metadata(tmp_path)
+    monkeypatch.setenv("KAGGLE_USERNAME", "test-user")
+    monkeypatch.setenv("KAGGLE_KEY", "test-key")
+    monkeypatch.setattr("yoddha.kaggle_video.time.sleep", lambda _: None)
+    calls = []
+
+    def fail_status(self, args, timeout=1800):
+        calls.append(list(args))
+        raise RuntimeError("Kaggle authentication failed")
+
+    monkeypatch.setattr(KaggleWanVideoProvider, "_run", fail_status)
+    provider = KaggleWanVideoProvider(project_root=tmp_path)
+
+    with pytest.raises(RuntimeError, match="refusing to upload datasets"):
+        provider.generate(
+            {"scenes": [{"description": "A character walks"}], "character": {}},
+            tmp_path / "output",
+        )
+
+    assert calls == [["kernels", "status", provider.kernel_id]]
+    assert not (tmp_path / "output").exists()
+
+
+def test_provider_does_not_retry_rejected_kaggle_credentials(monkeypatch, tmp_path):
+    provider = KaggleWanVideoProvider(project_root=tmp_path)
+    calls = []
+
+    def fail_auth(args, *, timeout=1800):
+        calls.append(list(args))
+        raise RuntimeError("401 Unauthorized")
+
+    monkeypatch.setattr(provider, "_run", fail_auth)
+    monkeypatch.setattr(
+        "yoddha.kaggle_video.time.sleep",
+        lambda _: pytest.fail("authentication failures must not be retried"),
+    )
+
+    with pytest.raises(RuntimeError, match="Verify KAGGLE_USERNAME, KAGGLE_KEY"):
+        provider._run_readonly_with_retry(["kernels", "status", provider.kernel_id])
+
+    assert len(calls) == 1
+
+
+def test_provider_fails_closed_on_unrecognized_kernel_status(
+    monkeypatch, tmp_path
+):
+    _write_kernel_metadata(tmp_path)
+    monkeypatch.setenv("KAGGLE_USERNAME", "test-user")
+    monkeypatch.setenv("KAGGLE_KEY", "test-key")
+    monkeypatch.setattr(KaggleWanVideoProvider, "_run", lambda *args, **kwargs: "UNKNOWN")
+    provider = KaggleWanVideoProvider(project_root=tmp_path)
+
+    with pytest.raises(RuntimeError, match="unrecognized kernel status"):
+        provider.generate(
+            {"scenes": [{"description": "A character walks"}], "character": {}},
+            tmp_path / "output",
+        )
+
+    assert not (tmp_path / "output").exists()
+
+
+def test_provider_redacts_kaggle_credentials_from_command_errors(monkeypatch, tmp_path):
+    monkeypatch.setenv("KAGGLE_USERNAME", "private-user")
+    monkeypatch.setenv("KAGGLE_KEY", "private-token")
+
+    def failed_command(command, **kwargs):
+        return subprocess.CompletedProcess(
+            command, 1, stdout="private-user private-token rejected", stderr=""
+        )
+
+    monkeypatch.setattr(subprocess, "run", failed_command)
+    provider = KaggleWanVideoProvider(project_root=tmp_path)
+
+    with pytest.raises(RuntimeError) as error:
+        provider._run(["datasets", "list"])
+
+    assert "private-user" not in str(error.value)
+    assert "private-token" not in str(error.value)
+    assert "[REDACTED]" in str(error.value)
 
 
 def test_provider_versions_current_worker_dataset_before_kernel_push(monkeypatch, tmp_path):
@@ -12,6 +158,7 @@ def test_provider_versions_current_worker_dataset_before_kernel_push(monkeypatch
     (root / "kaggle-dataset-upload/yoddha-story").mkdir(parents=True)
     (root / "kaggle-dataset-upload/yoddha-worker").mkdir(parents=True)
     (root / "kaggle/yoddha-animal-scenes").mkdir(parents=True)
+    _write_kernel_metadata(root)
     (root / "kaggle-dataset-upload/yoddha-story/dataset-metadata.json").write_text(
         json.dumps({"id": "owner/story"}), encoding="utf-8"
     )
@@ -24,7 +171,7 @@ def test_provider_versions_current_worker_dataset_before_kernel_push(monkeypatch
     monkeypatch.setenv("KAGGLE_KEY", "test-key")
 
     calls = []
-    statuses = iter(["KernelWorkerStatus.RUNNING", "INCOMPLETE", "COMPLETE"])
+    statuses = iter(["KernelWorkerStatus.RUNNING", "COMPLETE", "COMPLETE"])
     monkeypatch.setattr("yoddha.kaggle_video.time.sleep", lambda seconds: None)
 
     def fake_command(self, args, timeout=1800):
@@ -72,6 +219,7 @@ def test_provider_rejects_short_test_scene_before_render(monkeypatch, tmp_path):
     (root / "kaggle-dataset-upload/yoddha-story").mkdir(parents=True)
     (root / "kaggle-dataset-upload/yoddha-worker").mkdir(parents=True)
     (root / "kaggle/yoddha-animal-scenes").mkdir(parents=True)
+    _write_kernel_metadata(root)
     (root / "kaggle-dataset-upload/yoddha-story/dataset-metadata.json").write_text(
         json.dumps({"id": "owner/story"}), encoding="utf-8"
     )
@@ -124,6 +272,7 @@ def test_provider_rejects_byte_identical_repeated_scene_clips(monkeypatch, tmp_p
     (root / "kaggle-dataset-upload/yoddha-story").mkdir(parents=True)
     (root / "kaggle-dataset-upload/yoddha-worker").mkdir(parents=True)
     (root / "kaggle/yoddha-animal-scenes").mkdir(parents=True)
+    _write_kernel_metadata(root)
     (root / "kaggle-dataset-upload/yoddha-story/dataset-metadata.json").write_text(
         json.dumps({"id": "owner/story"}), encoding="utf-8"
     )
@@ -183,6 +332,7 @@ def test_provider_includes_kaggle_kernel_logs_when_kernel_errors(monkeypatch, tm
     (root / "kaggle-dataset-upload/yoddha-story").mkdir(parents=True)
     (root / "kaggle-dataset-upload/yoddha-worker").mkdir(parents=True)
     (root / "kaggle/yoddha-animal-scenes").mkdir(parents=True)
+    _write_kernel_metadata(root)
     (root / "kaggle-dataset-upload/yoddha-story/dataset-metadata.json").write_text(
         json.dumps({"id": "owner/story"}), encoding="utf-8"
     )

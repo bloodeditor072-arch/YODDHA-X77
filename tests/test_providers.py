@@ -14,6 +14,65 @@ from yoddha.errors import PipelineError, ProviderError
 from yoddha import elevenlabs, http_client, pexels, youtube
 
 
+def test_openai_compatible_http_requests_use_project_user_agent(monkeypatch):
+    observed = {}
+
+    class Response:
+        headers = {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return b'{"choices": []}'
+
+    def fake_urlopen(request, timeout):
+        observed["user_agent"] = request.get_header("User-agent")
+        return Response()
+
+    monkeypatch.setattr(http_client.urllib.request, "urlopen", fake_urlopen)
+    http_client.request_json(
+        "POST",
+        "https://api.groq.com/openai/v1/chat/completions",
+        headers={"Authorization": "Bearer test"},
+        body={"model": "test"},
+    )
+
+    assert observed["user_agent"] == "YODDHA-X77/1.0"
+
+
+def test_explicit_provider_user_agent_is_preserved(monkeypatch):
+    observed = {}
+
+    class Response:
+        headers = {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return b'{"ok": true}'
+
+    def fake_urlopen(request, timeout):
+        observed["user_agent"] = request.get_header("User-agent")
+        return Response()
+
+    monkeypatch.setattr(http_client.urllib.request, "urlopen", fake_urlopen)
+    http_client.request_json(
+        "GET",
+        "https://example.test/health",
+        headers={"User-Agent": "Custom-App/2.0"},
+    )
+
+    assert observed["user_agent"] == "Custom-App/2.0"
+
+
 def test_elevenlabs_uses_multilingual_model_and_writes_audio(monkeypatch, tmp_path):
     calls = {}
 
@@ -264,6 +323,7 @@ def test_youtube_streaming_upload_and_privacy_readback(monkeypatch, tmp_path):
     assert media.options == {"mimetype": "video/mp4", "chunksize": 8 * 1024 * 1024, "resumable": True}
     assert result == {
         "video_id": "youtube-1",
+        "url": "https://www.youtube.com/watch?v=youtube-1",
         "status": "uploaded",
         "privacy_status": "private",
         "upload_status": "processed",
@@ -327,6 +387,121 @@ def test_youtube_refresh_token_is_written_with_private_permissions(tmp_path):
     assert json.loads(token_file.read_text(encoding="utf-8")) == {
         "refresh_token": "test-token"
     }
+
+
+def test_youtube_access_preflight_requires_saved_token_before_service_creation(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setattr(
+        youtube,
+        "build_youtube_service",
+        lambda *args, **kwargs: pytest.fail("service must not be created without a token"),
+    )
+
+    with pytest.raises(PipelineError, match="authorized-user token is missing"):
+        youtube.verify_youtube_access(
+            tmp_path / "client.json", tmp_path / "token.json", "channel-id"
+        )
+
+
+def test_youtube_access_preflight_only_reads_authenticated_channel(monkeypatch, tmp_path):
+    token = tmp_path / "token.json"
+    token.write_text('{"refresh_token":"refresh"}', encoding="utf-8")
+    observed = {}
+
+    class Request:
+        pass
+
+    class Channels:
+        def list(self, **kwargs):
+            observed["list"] = kwargs
+            return Request()
+
+    class Service:
+        def channels(self):
+            return Channels()
+
+    service = Service()
+    monkeypatch.setattr(
+        youtube, "build_youtube_service", lambda *args, **kwargs: service
+    )
+
+    def execute(request):
+        observed["request"] = request
+        return {"items": [{"id": "channel-id"}]}
+
+    monkeypatch.setattr(youtube, "_request_with_retries", execute)
+    youtube.verify_youtube_access(
+        tmp_path / "client.json", token, "channel-id"
+    )
+
+    assert observed["list"] == {"part": "id", "mine": True, "maxResults": 50}
+    assert isinstance(observed["request"], Request)
+
+
+def test_youtube_access_preflight_rejects_a_different_channel(monkeypatch, tmp_path):
+    token = tmp_path / "token.json"
+    token.write_text('{"refresh_token":"refresh"}', encoding="utf-8")
+
+    class Channels:
+        @staticmethod
+        def list(**kwargs):
+            return object()
+
+    class Service:
+        @staticmethod
+        def channels():
+            return Channels()
+
+    monkeypatch.setattr(
+        youtube, "build_youtube_service", lambda *args, **kwargs: Service()
+    )
+    monkeypatch.setattr(
+        youtube,
+        "_request_with_retries",
+        lambda request: {"items": [{"id": "other-channel"}]},
+    )
+
+    with pytest.raises(PipelineError, match="does not resolve to the configured YOUTUBE_CHANNEL_ID"):
+        youtube.verify_youtube_access(
+            tmp_path / "client.json", token, "expected-channel"
+        )
+
+
+def test_youtube_oauth_does_not_start_interactive_flow_in_actions(
+    monkeypatch, tmp_path
+):
+    import google.oauth2.credentials
+    import google_auth_oauthlib.flow
+
+    class InvalidCredentials:
+        expired = False
+        refresh_token = None
+        valid = False
+
+        @classmethod
+        def from_authorized_user_file(cls, *args, **kwargs):
+            return cls()
+
+    class InteractiveFlow:
+        @staticmethod
+        def from_client_secrets_file(*args, **kwargs):
+            pytest.fail("GitHub Actions must not start an interactive OAuth flow")
+
+    monkeypatch.setattr(
+        google.oauth2.credentials, "Credentials", InvalidCredentials
+    )
+    monkeypatch.setattr(
+        google_auth_oauthlib.flow, "InstalledAppFlow", InteractiveFlow
+    )
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    client_secrets = tmp_path / "client.json"
+    token = tmp_path / "token.json"
+    client_secrets.write_text("{}", encoding="utf-8")
+    token.write_text("{}", encoding="utf-8")
+
+    with pytest.raises(PipelineError, match="interactive OAuth is disabled in CI"):
+        youtube.build_youtube_service(client_secrets, token)
 
 
 def test_youtube_waits_for_processing_and_reports_failure(monkeypatch, tmp_path):

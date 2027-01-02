@@ -34,6 +34,6 @@ jobs:
           print("Wan2.1 notebook JSON: valid")
           PY
       - name: Compile Python
-        run: python -m compileall -q yoddha kaggle/yoddha-animal-scenes/worker.py tests
+        run: python -m compileall -q yoddha scripts kaggle/yoddha-animal-scenes/worker.py kaggle/yoddha-gpu-test/gpu-test.py tests
       - name: Run tests
         run: python -m pytest -q

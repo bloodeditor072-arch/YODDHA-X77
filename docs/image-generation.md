@@ -14,7 +14,7 @@ IMAGE_FALLBACK=none
 
 The pipeline checks `/sdapi/v1/sd-models` before generation and fails clearly if WebUI is unavailable or has no checkpoint. A GPU with sufficient VRAM is recommended; generation can run more slowly on CPU. The default scene output is 768x1024 and the thumbnail is 1280x720. Scene images use the generated character reference through img2img to help preserve identity.
 
-Stock moving footage remains available only as an explicit fallback by setting `IMAGE_FALLBACK=stock`. It is labeled in the run output and is not represented as AI-generated. Long-video and Shorts publishing settings are unaffected.
+Still images from this local image generator are not accepted as production video scenes. Production rendering requires AI-generated moving video; `IMAGE_FALLBACK=stock` is rejected, and no stock footage may substitute for failed AI video generation.
 
 ## Free Kaggle AI video worker
 
@@ -26,52 +26,63 @@ as `scene-NNN.mp4` and checked with `ffprobe`; no still-image animation or
 stock footage is involved. Review the model card and Apache 2.0 license before
 use. Kaggle GPU availability depends on account eligibility, quota, and capacity.
 
-1. Create a private Kaggle dataset containing the exact `story.json` the
-   pipeline should render. It must include `id`, `title`, `narration`, and a
-   non-empty `scenes` list with a `description` for each scene. Keep the same
-   file locally.
-2. Create another private dataset containing `worker.py` from
-   `kaggle/yoddha-animal-scenes/`. Install the Kaggle CLI and push the notebook
-   from the repository root:
+1. The production workflow updates the configured private `yoddha-story` and
+   `yoddha-worker` datasets from the current story and worker before submitting
+   the production notebook. It validates the expected dataset IDs and NVIDIA
+   T4 configuration; do not replace those resources with new ones unless the
+   repository metadata and secrets are deliberately reconfigured.
+2. The Kaggle account must be eligible for the free T4 quota and have access to
+   the configured kernel and both datasets. Configure the legacy credentials
+   as documented in [Production setup](../PRODUCTION_SETUP.md#configure-kaggle-authentication-securely).
+   A repository preflight only checks that credential values are present and
+   that local metadata is correct; it does not authenticate to Kaggle.
+3. The dedicated **Kaggle free-GPU smoke test** Actions workflow is the
+   recommended first remote check. It is manually gated, uses a separate
+   NVIDIA-T4 script kernel, checks CUDA and FFmpeg, and does not publish or
+   generate a story video. A passing report confirms only that this small
+   kernel ran; it does not verify Wan2.1 model download, memory fit, scene
+   generation, narration, or the final MP4.
+4. After the smoke test passes and a free-GPU production run is explicitly
+   authorized, use the production workflow with `free_only=true`,
+   `video_mode=short`, and `publish=false`. This is the actual Wan2.1 pipeline
+   check and consumes substantially more Kaggle GPU time. Review the generated
+   scene MP4s and final validation artifact before separately authorizing any
+   publishing.
+5. Do not directly push the production kernel as a “smoke test”: its notebook
+   sets `TEST_MODE=0` and can start generation for every planned scene.
+   Production failures must stop the run; do not replace failed AI scenes with
+   stock footage, still-image slideshows, or synthetic previews.
+
+For a manually maintained Kaggle environment, the CLI command below pushes the
+configured kernel and may start GPU execution; use it only after explicitly
+authorizing a production run:
 
    ```sh
    python -m pip install kaggle
    kaggle kernels push -p kaggle/yoddha-animal-scenes
    ```
 
-4. Attach datasets as `yoddha-story` and `yoddha-worker`, enable internet, and
-   select the NVIDIA Tesla T4 accelerator. The notebook defaults to
-   `TEST_MODE=1`, generating just one 9-frame test clip. Inspect its logs and
-   MP4 before changing the notebook environment to `TEST_MODE=0` for all story
-   scenes. Every character prompt includes the registered face, fur, body,
-   clothing, and accessories. Completed clips and fingerprints are tracked in
-   `/kaggle/working/yoddha-output/manifest.json`; reruns validate and reuse
-   matching MP4 files. Kaggle may clear working storage after a session.
-5. Download notebook output with `kaggle kernels output
-   sandysharma1/yoddha-animal-scenes -p kaggle-output`; inspect
-   `scene-001.mp4` and `manifest.json`. No YouTube upload is performed by this
-   worker.
+For completed production runs, generated clips and fingerprints are tracked in
+`/kaggle/working/yoddha-output/manifest.json`; the worker validates matching
+MP4s before reuse. Kaggle may clear working storage after a session.
 
-To submit only the GPU test, first push the updated notebook (this command
-submits the notebook definition; it does not start a full story render):
-
-```sh
-kaggle kernels push -p kaggle/yoddha-animal-scenes
-kaggle kernels status sandysharma1/yoddha-animal-scenes
-```
-
-Then run the kernel in Kaggle with the two named datasets attached, internet
-enabled, and the NVIDIA T4 selected. The notebook defaults to the one-scene
-test. Download the result with the `kaggle kernels output` command above.
+For securely configuring the `KAGGLE_USERNAME` and `KAGGLE_KEY` GitHub Actions
+secrets, see [Production setup](../PRODUCTION_SETUP.md#configure-kaggle-authentication-securely).
 ### Kaggle API credentials
 
-Create an API token through your Kaggle account settings. Store it using
-Kaggle's documented credential flow in `~/.kaggle/kaggle.json` (or the
-supported `KAGGLE_USERNAME` and `KAGGLE_KEY` environment variables), set
-owner-only file permissions, and keep it outside this repository. Never paste
-the token into a notebook, issue, terminal transcript, or chat. Do not commit
-credentials. Kaggle may require phone verification or other account checks
-and may restrict GPU quota; those restrictions cannot be bypassed here.
+This repository expects Kaggle's legacy credential pair:
+`KAGGLE_USERNAME` and `KAGGLE_KEY`. In [Kaggle API settings](https://www.kaggle.com/settings/api),
+under **Legacy API Credentials**, choose **Create Legacy API Key**; the downloaded
+`kaggle.json` contains the two values. For local use, keep that file at
+`~/.kaggle/kaggle.json` with owner-only permissions and outside the repository.
+For GitHub Actions, store its `username` and `key` values in repository secrets
+with the matching names. Never paste the file or token into a notebook, issue,
+terminal transcript, or chat. See [Production setup](../PRODUCTION_SETUP.md#configure-kaggle-authentication-securely)
+for the Actions steps. The newer `KAGGLE_API_TOKEN` flow is not currently wired
+into this repository's preflight or provider.
+
+Kaggle may require account verification and may restrict GPU quota; those
+restrictions cannot be bypassed here.
 
 The notebook requests a T4, GPU access, and internet. Kaggle may reject the
 request, assign other hardware, restrict internet, or deny model downloads.
@@ -96,5 +107,5 @@ rendering. A provider error, timeout, missing token, or missing model version
 stops the run with a clear error. Availability, cost, quota, duration, and
 output format depend on the selected Replicate model. The live paid API has not
 been exercised in this environment. SD-WebUI and imported Kaggle PNGs remain
-still images; they are not reported as AI video. Wikimedia/Pexels footage
-remains an explicitly configured stock route.
+still images; they are not reported as AI video. Pexels/Wikimedia helpers are
+not valid production scene providers and must never be used as substitutes.

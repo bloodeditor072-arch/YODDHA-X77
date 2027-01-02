@@ -348,6 +348,7 @@ def _publishing_settings(tmp_path):
             "ELEVENLABS_VOICE_ID": "test-voice",
             "YOUTUBE_CLIENT_SECRETS": str(client_secrets),
             "YOUTUBE_TOKEN": str(token_file),
+            "YOUTUBE_CHANNEL_ID": "channel-id",
             "OUTPUT_DIRECTORY": str(tmp_path / "output"),
             "STATE_DIRECTORY": str(tmp_path / "state"),
         }
@@ -494,6 +495,42 @@ def test_youtube_credentials_are_checked_before_story_generation(monkeypatch, tm
         pipeline.run_pipeline(settings, publish=True)
 
 
+def test_youtube_authorized_token_is_required_before_production_output(tmp_path):
+    client_secrets = tmp_path / "youtube-client.json"
+    client_secrets.write_text("{}", encoding="utf-8")
+    settings = Settings.from_env({
+        "OUTPUT_DIRECTORY": str(tmp_path / "output"),
+        "STATE_DIRECTORY": str(tmp_path / "state"),
+        "YOUTUBE_CLIENT_SECRETS": str(client_secrets),
+        "YOUTUBE_TOKEN": str(tmp_path / "missing-token.json"),
+        "YOUTUBE_CHANNEL_ID": "channel-id",
+    })
+
+    with pytest.raises(PipelineError, match="authorized-user token missing"):
+        pipeline.run_pipeline(settings, publish=True)
+
+    assert not settings.output_directory.exists()
+    assert not settings.state_directory.exists()
+
+
+def test_publish_requires_expected_channel_id_before_production_output(tmp_path):
+    client_secrets = tmp_path / "youtube-client.json"
+    client_secrets.write_text("{}", encoding="utf-8")
+    token = tmp_path / "youtube-token.json"
+    token.write_text(json.dumps({"refresh_token": "refresh"}), encoding="utf-8")
+    settings = Settings.from_env({
+        "OUTPUT_DIRECTORY": str(tmp_path / "output"),
+        "STATE_DIRECTORY": str(tmp_path / "state"),
+        "YOUTUBE_CLIENT_SECRETS": str(client_secrets),
+        "YOUTUBE_TOKEN": str(token),
+    })
+
+    with pytest.raises(PipelineError, match="YOUTUBE_CHANNEL_ID is not configured"):
+        pipeline.run_pipeline(settings, publish=True)
+
+    assert not settings.output_directory.exists()
+    assert not settings.state_directory.exists()
+
 
 def test_production_fails_closed_when_ai_story_provider_is_missing(monkeypatch, tmp_path):
     settings = Settings.from_env({
@@ -526,6 +563,23 @@ def test_production_fails_closed_when_ai_story_generation_errors(monkeypatch, tm
     )
     with pytest.raises(PipelineError, match="AI story generation failed"):
         pipeline.run_pipeline(settings)
+
+
+def test_kaggle_credentials_fail_before_creating_production_output(monkeypatch, tmp_path):
+    settings = Settings.from_env({
+        "OUTPUT_DIRECTORY": str(tmp_path / "output"),
+        "STATE_DIRECTORY": str(tmp_path / "state"),
+        "VIDEO_PROVIDER": "kaggle",
+        "STORY_PROVIDER": "offline",
+    })
+    monkeypatch.delenv("KAGGLE_USERNAME", raising=False)
+    monkeypatch.delenv("KAGGLE_KEY", raising=False)
+
+    with pytest.raises(PipelineError, match="Kaggle GPU generation is not configured"):
+        pipeline.run_pipeline(settings)
+
+    assert not settings.output_directory.exists()
+    assert not settings.state_directory.exists()
 
 
 def test_duplicate_story_is_rejected_before_voice_images_or_render(monkeypatch, tmp_path):
@@ -567,18 +621,27 @@ def test_workflow_has_guarded_manual_free_only_production():
     assert "workflow_dispatch:" in workflow
     assert "schedule:" in workflow
     assert '- cron: "15 2 * * *"' in workflow
-    assert "cron:" in workflow
     assert "push:" not in workflow
     assert "free_only:" in workflow
+    assert "video_mode:" in workflow
+    assert "default: short" in workflow
+    assert "inputs.video_mode == 'short'" in workflow
     assert "allow_paid_compute:" not in workflow
     assert "OPENAI_API_KEY" not in workflow
     assert "default: false" in workflow
-    assert "github.event_name == 'workflow_dispatch' && inputs.free_only == true" in workflow
+    assert "if: github.event_name == 'workflow_dispatch' && inputs.free_only == true" in workflow
+    assert "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'" in workflow
     assert "STORY_PROVIDER: offline" in workflow
     assert "github.ref == 'refs/heads/main'" in workflow
-    assert "github.event_name == 'workflow_dispatch' && inputs.publish" in workflow
+    assert "github.event_name == 'workflow_dispatch' && inputs.publish == true" in workflow
+    assert "PUBLISH: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish == true }}" in workflow
+    assert "github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.free_only == true)" not in workflow
     assert "YOUTUBE_PRIVACY_STATUS: public" in workflow
     assert "vars.ENABLE_REAL_PUBLISHING" not in workflow
+    assert "python scripts/kaggle_preflight.py" in workflow
+    assert workflow.index("Check Kaggle credentials before production setup") < workflow.index("Install media tools and fonts")
+    assert workflow.index("Check Kaggle credentials before production setup") < workflow.index("Load persistent workflow state")
+    assert "VIDEO_PROVIDER: replicate" not in workflow
 
 
 def test_video_validation_enforces_long_form_minimum_duration(tmp_path):
@@ -632,10 +695,16 @@ def test_motion_shot_planner_creates_enough_unique_prompts():
     from yoddha.shot_planner import plan_motion_scenes
 
     base = [{"description": f"Nepali village story beat {index}"} for index in range(12)]
-    shots = plan_motion_scenes(base, narration_seconds=480)
-    assert len(shots) == 96
-    assert len({shot["description"] for shot in shots}) == 96
-    assert all("Distinct shot" in shot["description"] for shot in shots)
+    eight_minute_shots = plan_motion_scenes(base, narration_seconds=480)
+    ten_minute_shots = plan_motion_scenes(base, narration_seconds=600)
+    assert len(eight_minute_shots) == 96
+    assert len({shot["description"] for shot in eight_minute_shots}) == 96
+    assert len(ten_minute_shots) == 120
+    assert len({shot["description"] for shot in ten_minute_shots}) == 120
+    assert all(
+        "Distinct shot" in shot["description"]
+        for shot in eight_minute_shots + ten_minute_shots
+    )
 
 
 def test_motion_shot_planner_rejects_invalid_duration():

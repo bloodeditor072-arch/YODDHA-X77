@@ -14,12 +14,12 @@ When the user asks to continue the project, ChatGPT may use the connected GitHub
 ChatGPT must preserve existing work, use small reviewable commits, and never silently merge a pull request or publish publicly.
 
 ## Phone-independent operation
-The production workflow must run on GitHub Actions cloud runners, not on the user's phone or an open ChatGPT session. Once the workflow is correctly merged to the repository's default branch, enabled, and supplied with its required secrets, the scheduled run should start at 08:00 Japan time (the current cron is 23:00 UTC). The phone may be locked, powered off, disconnected, or the ChatGPT app may be closed; none of those should stop an already-running GitHub Actions job. A run can still fail or be delayed by GitHub Actions availability, quota/concurrency limits, missing credentials, or external provider failures. ChatGPT cannot continue making new code changes in the background after the chat is closed; those changes must be committed before the cloud workflow can execute them.
+The production workflow runs on GitHub Actions cloud runners, not on the user's phone or an open ChatGPT session. Its existing daily schedule runs preflight only. GPU production and YouTube publishing are manual-dispatch only and disabled by default; adding secrets does not start either operation. The phone may be locked, powered off, disconnected, or the ChatGPT app may be closed; none of those should stop an already-running GitHub Actions job. A run can still fail or be delayed by GitHub Actions availability, quota/concurrency limits, missing credentials, or external provider failures. ChatGPT cannot continue making new code changes in the background after the chat is closed; those changes must be committed before the cloud workflow can execute them.
 
 ## Work that requires external execution or authorization
 - Full 3D animation rendering requires the configured GPU/video provider and its credentials.
 - YouTube upload requires valid YouTube OAuth credentials and the YouTube API.
-- Scheduled 08:00 Japan-time production requires the workflow to be on the default branch, enabled GitHub Actions, valid secrets, and a successful production run.
+- GPU production requires an explicit manual dispatch with `free_only=true`.
 - Public publishing requires the user's explicit authorization for the publishing action. A preference for public privacy is not by itself approval to merge code or start a public upload.
 - Paid services or paid API usage require separate user approval.
 

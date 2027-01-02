@@ -23,12 +23,12 @@ from yoddha.trend_story import generate_trend_story
 from yoddha.story import generate_story as generate_ai_story, generate_motion_scenes
 from yoddha.image_provider import ImageProvider, KaggleBundleProvider, identity_prompt, scene_prompt
 from yoddha.video_provider import ReplicateVideoProvider, ShutterVideoProvider
-from yoddha.kaggle_video import KaggleWanVideoProvider
+from yoddha.kaggle_video import KaggleWanVideoProvider, require_kaggle_credentials
 from yoddha.local_story import generate_story as generate_local_story
 from yoddha.edge_voice import synthesize_voice as edge_voice
 from yoddha.youtube import (
     build_youtube_service, content_hash, upload_thumbnail as upload_youtube_thumbnail,
-    upload_video as upload_youtube,
+    upload_video as upload_youtube, verify_youtube_access,
 )
 
 
@@ -1011,13 +1011,25 @@ def _require_publish_credentials(settings):
             f"YouTube OAuth client file missing: {settings.youtube_client_secrets}. "
             "Create a new Google OAuth Desktop App client first."
         )
-    if settings.youtube_token.exists():
-        try:
-            token = json.loads(settings.youtube_token.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as error:
-            raise PipelineError("YouTube token JSON is invalid") from error
-        if not isinstance(token, dict):
-            raise PipelineError("YouTube token JSON is invalid")
+    if not settings.youtube_token.is_file():
+        raise PipelineError(
+            f"YouTube authorized-user token missing: {settings.youtube_token}. "
+            "Provide YOUTUBE_TOKEN_JSON before starting a publish run."
+        )
+    try:
+        token = json.loads(settings.youtube_token.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise PipelineError("YouTube token JSON is invalid") from error
+    if not isinstance(token, dict) or not isinstance(token.get("refresh_token"), str) or not token["refresh_token"].strip():
+        raise PipelineError(
+            "YouTube token JSON must contain an authorized-user refresh_token "
+            "for non-interactive publishing."
+        )
+    if not settings.youtube_channel_id:
+        raise PipelineError(
+            "YOUTUBE_CHANNEL_ID is not configured. Set it to the exact channel "
+            "authorized for publishing; the channel is verified before GPU work."
+        )
 
 
 
@@ -1131,7 +1143,13 @@ def _publish_youtube(settings, store, story, video_path, is_short=False):
         if not is_short and thumbnail.is_file():
             service = build_youtube_service(settings.youtube_client_secrets, settings.youtube_token)
             upload_youtube_thumbnail(service, previous["video_id"], thumbnail)
-        return previous
+        return {
+            **previous,
+            "url": previous.get(
+                "url",
+                f"https://www.youtube.com/watch?v={previous['video_id']}",
+            ),
+        }
 
     if previous and not previous.get("video_id"):
         raise PipelineError(
@@ -1395,8 +1413,6 @@ def run_pipeline(settings: Settings, publish=False):
     if settings.dry_run and publish:
         raise PipelineError("Dry-run mode cannot publish videos")
 
-    settings.output_directory.mkdir(parents=True, exist_ok=True)
-
     if settings.dry_run:
         directory, images, voice = _create_dry_run_assets(settings)
         video = directory / "preview.mp4"
@@ -1415,13 +1431,22 @@ def run_pipeline(settings: Settings, publish=False):
             "Configure a supported AI video provider; never substitute downloaded footage."
         )
 
-    settings.require_production_credentials()
-
-    store = StateStore(settings.state_directory)
-    short_mode = os.environ.get("YODDHA_SHORT_MODE", "false").strip().lower() in {"1", "true", "yes"}
-
+    if settings.video_provider == "kaggle":
+        require_kaggle_credentials()
+        KaggleWanVideoProvider().validate_free_gpu_configuration()
     if publish:
         _require_publish_credentials(settings)
+        verify_youtube_access(
+            settings.youtube_client_secrets,
+            settings.youtube_token,
+            settings.youtube_channel_id,
+        )
+
+    settings.require_production_credentials()
+
+    settings.output_directory.mkdir(parents=True, exist_ok=True)
+    store = StateStore(settings.state_directory)
+    short_mode = os.environ.get("YODDHA_SHORT_MODE", "false").strip().lower() in {"1", "true", "yes"}
 
     kaggle_story_file = os.environ.get("KAGGLE_STORY_FILE", "").strip()
     if settings.image_provider == "kaggle":
