@@ -104,7 +104,7 @@ def test_short_render_uses_portrait_9_16_output(tmp_path):
     def fake_runner(command, **kwargs):
         commands.append(command)
         if command[0] == "ffprobe":
-            return subprocess.CompletedProcess(command, 0, stdout="5\\n", stderr="")
+            return subprocess.CompletedProcess(command, 0, stdout="5\n", stderr="")
         target = Path(command[-1])
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(b"generated")
