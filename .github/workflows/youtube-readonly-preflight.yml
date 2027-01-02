@@ -1,0 +1,64 @@
+name: YouTube read-only preflight
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  youtube-readonly-preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install YouTube API dependencies
+        run: python -m pip install -e .
+
+      - name: Verify YouTube OAuth and channel access without uploading
+        env:
+          YOUTUBE_CLIENT_SECRETS_JSON: ${{ secrets.YOUTUBE_CLIENT_SECRETS_JSON }}
+          YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
+          YOUTUBE_CHANNEL_ID: ${{ vars.YOUTUBE_CHANNEL_ID }}
+        run: |
+          python - <<'PY'
+          import os
+          import tempfile
+          from pathlib import Path
+          from yoddha.youtube import verify_youtube_access
+
+          missing = [
+              name for name in (
+                  "YOUTUBE_CLIENT_SECRETS_JSON",
+                  "YOUTUBE_TOKEN_JSON",
+                  "YOUTUBE_CHANNEL_ID",
+              )
+              if not os.environ.get(name, "").strip()
+          ]
+          if missing:
+              print("YOUTUBE_PREFLIGHT: NOT CONFIGURED (" + ", ".join(missing) + ")")
+              raise SystemExit(0)
+
+          with tempfile.TemporaryDirectory(prefix="yoddha-youtube-preflight-") as temp:
+              root = Path(temp)
+              client = root / "client-secrets.json"
+              token = root / "authorized-user-token.json"
+              client.write_text(os.environ["YOUTUBE_CLIENT_SECRETS_JSON"], encoding="utf-8")
+              token.write_text(os.environ["YOUTUBE_TOKEN_JSON"], encoding="utf-8")
+              client.chmod(0o600)
+              token.chmod(0o600)
+              verify_youtube_access(client, token, os.environ["YOUTUBE_CHANNEL_ID"])
+          print("YOUTUBE_PREFLIGHT: OAuth valid; configured channel access confirmed; no upload performed.")
+          PY
