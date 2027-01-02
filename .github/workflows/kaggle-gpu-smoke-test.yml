@@ -1,6 +1,10 @@
 name: Kaggle free-GPU smoke test
 
 on:
+  # Read-only Kaggle auth check after main updates; the GPU job remains manual-only.
+  push:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       run_gpu_smoke_test:
