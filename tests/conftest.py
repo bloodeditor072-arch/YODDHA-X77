@@ -17,6 +17,7 @@ def isolate_production_environment(monkeypatch):
         "IMAGE_PROVIDER",
         "KAGGLE_USERNAME",
         "KAGGLE_KEY",
+        "KAGGLE_API_TOKEN",
         "KAGGLE_STORY_FILE",
         "YOUTUBE_CLIENT_SECRETS",
         "YOUTUBE_TOKEN",

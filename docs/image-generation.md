@@ -66,20 +66,18 @@ For completed production runs, generated clips and fingerprints are tracked in
 `/kaggle/working/yoddha-output/manifest.json`; the worker validates matching
 MP4s before reuse. Kaggle may clear working storage after a session.
 
-For securely configuring the `KAGGLE_USERNAME` and `KAGGLE_KEY` GitHub Actions
-secrets, see [Production setup](../PRODUCTION_SETUP.md#configure-kaggle-authentication-securely).
+For securely configuring modern or legacy Kaggle GitHub Actions secrets, see
+[Production setup](../PRODUCTION_SETUP.md#configure-kaggle-authentication-securely).
 ### Kaggle API credentials
 
-This repository expects Kaggle's legacy credential pair:
-`KAGGLE_USERNAME` and `KAGGLE_KEY`. In [Kaggle API settings](https://www.kaggle.com/settings/api),
-under **Legacy API Credentials**, choose **Create Legacy API Key**; the downloaded
-`kaggle.json` contains the two values. For local use, keep that file at
-`~/.kaggle/kaggle.json` with owner-only permissions and outside the repository.
-For GitHub Actions, store its `username` and `key` values in repository secrets
-with the matching names. Never paste the file or token into a notebook, issue,
-terminal transcript, or chat. See [Production setup](../PRODUCTION_SETUP.md#configure-kaggle-authentication-securely)
-for the Actions steps. The newer `KAGGLE_API_TOKEN` flow is not currently wired
-into this repository's preflight or provider.
+This repository accepts either Kaggle's modern `KAGGLE_API_TOKEN` or the legacy
+pair `KAGGLE_USERNAME` and `KAGGLE_KEY`. The workflows pin Kaggle CLI 2.2.6,
+which supports the modern token environment variable. When both formats are
+present, the modern token takes precedence and legacy variables are omitted from
+the CLI child process. Never paste credentials into a notebook, issue, terminal
+transcript, or chat. See
+[Production setup](../PRODUCTION_SETUP.md#configure-kaggle-authentication-securely)
+for secure configuration steps.
 
 Kaggle may require account verification and may restrict GPU quota; those
 restrictions cannot be bypassed here.

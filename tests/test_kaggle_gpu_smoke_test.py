@@ -9,7 +9,7 @@ import pytest
 
 from scripts import kaggle_gpu_smoke_test
 from yoddha.errors import PipelineError
-from yoddha.kaggle_video import KaggleWanVideoProvider
+from yoddha.kaggle_video import KaggleWanVideoProvider, kaggle_cli_environment
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,6 +39,7 @@ def test_smoke_kernel_metadata_is_free_t4_and_uses_existing_script():
 def test_smoke_test_does_not_push_when_credentials_are_missing(monkeypatch, tmp_path):
     monkeypatch.delenv("KAGGLE_USERNAME", raising=False)
     monkeypatch.delenv("KAGGLE_KEY", raising=False)
+    monkeypatch.delenv("KAGGLE_API_TOKEN", raising=False)
     smoke_test = kaggle_gpu_smoke_test.KaggleSmokeTest(ROOT, tmp_path / "output")
     calls = []
     smoke_test._run = lambda *args, **kwargs: calls.append(args)
@@ -48,6 +49,31 @@ def test_smoke_test_does_not_push_when_credentials_are_missing(monkeypatch, tmp_
 
     assert calls == []
     assert not (tmp_path / "output").exists()
+
+
+def test_smoke_test_uses_modern_token_and_redacts_success_output(
+    monkeypatch, tmp_path
+):
+    token = "test-kaggle-api-token"
+    monkeypatch.setenv("KAGGLE_API_TOKEN", token)
+    monkeypatch.setenv("KAGGLE_USERNAME", "legacy-user")
+    monkeypatch.setenv("KAGGLE_KEY", "legacy-key")
+    captured = {}
+
+    def run_command(command, **kwargs):
+        captured["env"] = kwargs["env"]
+        return subprocess.CompletedProcess(command, 0, stdout=f"accepted {token}")
+
+    monkeypatch.setattr(subprocess, "run", run_command)
+    smoke_test = kaggle_gpu_smoke_test.KaggleSmokeTest(ROOT, tmp_path / "output")
+
+    output = smoke_test._run(["kernels", "status", "example/kernel"])
+
+    assert captured["env"]["KAGGLE_API_TOKEN"] == token
+    assert "KAGGLE_USERNAME" not in captured["env"]
+    assert "KAGGLE_KEY" not in captured["env"]
+    assert token not in output
+    assert "[REDACTED]" in output
 
 
 def test_smoke_test_does_not_push_when_kernel_is_already_running(monkeypatch, tmp_path):
@@ -236,7 +262,10 @@ def test_gpu_smoke_workflow_is_manual_gated_and_never_publishes():
     assert "run_gpu_smoke_test:" in workflow
     assert "default: false" in workflow
     assert "if: inputs.run_gpu_smoke_test == true" in workflow
+    assert "KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}" in workflow
     assert "KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}" in workflow
+    assert "KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}" in workflow
+    assert "kaggle==2.2.6" in workflow
     assert "python scripts/kaggle_gpu_smoke_test.py" in workflow
     assert "YOUTUBE_TOKEN" not in workflow
     assert "YOUTUBE_CLIENT_SECRETS" not in workflow

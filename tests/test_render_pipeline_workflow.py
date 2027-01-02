@@ -639,6 +639,10 @@ def test_workflow_has_guarded_manual_free_only_production():
     assert "YOUTUBE_PRIVACY_STATUS: public" in workflow
     assert "vars.ENABLE_REAL_PUBLISHING" not in workflow
     assert "python scripts/kaggle_preflight.py" in workflow
+    assert workflow.count("KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}") == 3
+    assert workflow.count("KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}") == 3
+    assert workflow.count("KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}") == 3
+    assert "kaggle==2.2.6" in workflow
     assert workflow.index("Check Kaggle credentials before production setup") < workflow.index("Install media tools and fonts")
     assert workflow.index("Check Kaggle credentials before production setup") < workflow.index("Load persistent workflow state")
     assert "VIDEO_PROVIDER: replicate" not in workflow

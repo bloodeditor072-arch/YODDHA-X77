@@ -7,7 +7,9 @@ from pathlib import Path
 from yoddha.errors import PipelineError
 from yoddha.kaggle_video import (
     KaggleWanVideoProvider,
+    kaggle_cli_environment,
     missing_kaggle_credentials,
+    redact_kaggle_output,
     require_kaggle_credentials,
 )
 
@@ -35,6 +37,13 @@ def _write_kernel_metadata(root, machine_shape="NvidiaTeslaT4"):
 
 def test_kaggle_preflight_reports_missing_names_without_values():
     assert missing_kaggle_credentials({
+        "KAGGLE_API_TOKEN": "test-kaggle-api-token",
+    }) == []
+    assert missing_kaggle_credentials({
+        "KAGGLE_USERNAME": "legacy-user",
+        "KAGGLE_KEY": "legacy-key",
+    }) == []
+    assert missing_kaggle_credentials({
         "KAGGLE_USERNAME": "private-user",
         "KAGGLE_KEY": "",
     }) == ["KAGGLE_KEY"]
@@ -44,6 +53,40 @@ def test_kaggle_preflight_reports_missing_names_without_values():
             "KAGGLE_KEY": "private-token",
         })
     assert "private-token" not in str(error.value)
+
+
+def test_kaggle_cli_environment_prefers_modern_token_and_trims_legacy_pair():
+    modern = kaggle_cli_environment({
+        "KAGGLE_API_TOKEN": " test-kaggle-api-token ",
+        "KAGGLE_USERNAME": "legacy-user",
+        "KAGGLE_KEY": "legacy-key",
+    })
+    assert modern["KAGGLE_API_TOKEN"] == "test-kaggle-api-token"
+    assert "KAGGLE_USERNAME" not in modern
+    assert "KAGGLE_KEY" not in modern
+
+    legacy = kaggle_cli_environment({
+        "KAGGLE_USERNAME": " legacy-user ",
+        "KAGGLE_KEY": " legacy-key ",
+    })
+    assert legacy["KAGGLE_USERNAME"] == "legacy-user"
+    assert legacy["KAGGLE_KEY"] == "legacy-key"
+
+
+def test_kaggle_cli_environment_reports_missing_credentials():
+    with pytest.raises(PipelineError, match="KAGGLE_USERNAME, KAGGLE_KEY"):
+        kaggle_cli_environment({})
+
+
+def test_kaggle_output_redaction_handles_trimmed_token_values():
+    token = "test-kaggle-api-token"
+
+    output = redact_kaggle_output(
+        f"CLI echoed {token}", {"KAGGLE_API_TOKEN": f" {token} "}
+    )
+
+    assert token not in output
+    assert "[REDACTED]" in output
 
 
 def test_free_kaggle_preflight_rejects_non_t4_machine_shapes(tmp_path):
@@ -109,7 +152,7 @@ def test_provider_does_not_retry_rejected_kaggle_credentials(monkeypatch, tmp_pa
         lambda _: pytest.fail("authentication failures must not be retried"),
     )
 
-    with pytest.raises(RuntimeError, match="Verify KAGGLE_USERNAME, KAGGLE_KEY"):
+    with pytest.raises(RuntimeError, match="Verify KAGGLE_API_TOKEN"):
         provider._run_readonly_with_retry(["kernels", "status", provider.kernel_id])
 
     assert len(calls) == 1
@@ -151,6 +194,29 @@ def test_provider_redacts_kaggle_credentials_from_command_errors(monkeypatch, tm
     assert "private-user" not in str(error.value)
     assert "private-token" not in str(error.value)
     assert "[REDACTED]" in str(error.value)
+
+
+def test_provider_uses_and_redacts_modern_api_token(monkeypatch, tmp_path):
+    token = "test-kaggle-api-token"
+    monkeypatch.setenv("KAGGLE_API_TOKEN", token)
+    monkeypatch.setenv("KAGGLE_USERNAME", "legacy-user")
+    monkeypatch.setenv("KAGGLE_KEY", "legacy-key")
+    captured = {}
+
+    def successful_command(command, **kwargs):
+        captured["env"] = kwargs["env"]
+        return subprocess.CompletedProcess(command, 0, stdout=f"authenticated with {token}")
+
+    monkeypatch.setattr(subprocess, "run", successful_command)
+    provider = KaggleWanVideoProvider(project_root=tmp_path)
+
+    output = provider._run(["kernels", "status", "example/kernel"])
+
+    assert captured["env"]["KAGGLE_API_TOKEN"] == token
+    assert "KAGGLE_USERNAME" not in captured["env"]
+    assert "KAGGLE_KEY" not in captured["env"]
+    assert token not in output
+    assert "[REDACTED]" in output
 
 
 def test_provider_versions_current_worker_dataset_before_kernel_push(monkeypatch, tmp_path):
